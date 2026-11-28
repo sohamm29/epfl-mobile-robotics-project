@@ -38,7 +38,7 @@ class MapHandler:
         Within the image, locate the 4 corner aruco tags to get orientation,
         and spacing details of the map.
         """
-        detected_tags = get_aruco_tag(detector=self._detector, image=image, tag_ids=self._map_tag_ids)
+        detected_tags = get_aruco_tag(image=image, tag_ids=self._map_tag_ids)
 
         if not detected_tags:
             logger.error(f"Unable to detect Map tags given= {self._map_tag_ids}")
@@ -283,7 +283,7 @@ class MapHandler:
             logger.error("Map perspective transform is not initialized. Call generate() first.")
             return None
 
-        robot_tags = get_aruco_tag(detector=self._detector, image=warped, tag_ids=[robot_tag_id])
+        robot_tags = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
 
         if not robot_tags:
             pos = self._find_blob_center(frame, (0, 0, 200), (179, 55, 255))
