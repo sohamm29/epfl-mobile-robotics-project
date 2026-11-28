@@ -3,6 +3,11 @@ calibration:
   v_coef: 0.0293 # cm/s/unit
   w_coef: 0.1781 # deg/s/unit
 
+# Map settings for proper camera scaling
+map:
+  ppcm: 5         # pixels per cm
+  size: [100, 60]   # Map dimensions in cm
+
 # Particle filter (pose_estimation.py)
 particle_filter:
   n_particles: 500
