@@ -13,18 +13,15 @@ OBSTACLE_WEIGHT = 10
 
 
 class MapHandler:
-    def __init__(self, map_tag_ids: list[int], robot_tag_id: int, debug: bool = False):
+    def __init__(self, map_tag_ids: list[int], robot_tag_id: int):
         """
         Function called on class instantiation, i.e. with a = MapHandler().
         Also handles the interaction with the camera, and image processing.
 
         Args:
-         - debug (bool): This value activates logging and debug
-                         interface for deeper understanding and visualization.
          - robot_tag_id (int): ArUco tag ID mounted on the Thymio robot.
          - map_tag_ids (list[int]): ArUco tag ID's for map delimitation.
         """
-        self._debug = debug
         self._map_tag_ids = map_tag_ids
         self._robot_tag_id = robot_tag_id
         self._map: Map = Map()
@@ -32,13 +29,16 @@ class MapHandler:
         self._warped_size: tuple[int, int] = (0, 0)
         self._dilation_mask: np.ndarray | None = None
         self._dilation_margin: int = 0
+        self._detector = cv2.aruco.ArucoDetector(
+            cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_1000), cv2.aruco.DetectorParameters()
+        )
 
     def _locate_aruco_tags(self, image: np.ndarray) -> list[Point]:
         """
         Within the image, locate the 4 corner aruco tags to get orientation,
         and spacing details of the map.
         """
-        detected_tags = get_aruco_tag(image=image, tag_ids=self._map_tag_ids)
+        detected_tags = get_aruco_tag(detector=self._detector, image=image, tag_ids=self._map_tag_ids)
 
         if not detected_tags:
             logger.error(f"Unable to detect Map tags given= {self._map_tag_ids}")
@@ -178,12 +178,38 @@ class MapHandler:
 
         self._map.grid = dilated_grid
 
-        if self._debug and dilation_margin > 0:
-            logger.info(
+        if dilation_margin > 0:
+            logger.debug(
                 f"Obstacle dilation active: {dilation_margin} cell(s) "
                 f"(+{int(np.sum(self._dilation_mask))} dilated grid cells)."
                 f"Decay Factor = {DILATION_DECAY_RATE}"
             )
+
+    def _detect_fire(self, image: np.ndarray) -> None:
+        """
+        Detect fire position within Map.
+        Fire in HSV: red-orange Hue (0-15), high Saturation (160-255), Value (150-255).
+        """
+        image_warped = self.warp(image)
+        if image_warped is None:
+            logger.error("Unable to warp Image.")
+            return
+
+        pos = self._find_blob_center(image_warped, (0, 160, 150), (15, 255, 255))
+        self._map.goal_state = State(position=pos, heading=None)
+        logger.info(f"Found Goal State= {pos}")
+
+    def _detect_start(self, robot_tag_id: int, frame: np.ndarray) -> None:
+        """
+        Detect robot start position within Map.
+        Falls back to white blob detection, calls public get_robot_state() during generate().
+        """
+        robot_state = self.get_robot_state(robot_tag_id=robot_tag_id, frame=frame)
+        if not robot_state:
+            logger.error("Unable to detect Roobt State.")
+            return
+        self._map.start_state = robot_state
+        logger.info(f"Found Start State= {robot_state}")
 
     def _post_process_grid(self) -> None:
         """
@@ -223,31 +249,15 @@ class MapHandler:
             draw_pose(image, to_px(*robot_state.position, px_per_cell), robot_state.heading, ROBOT_COLOR)
         return image
 
-    def _detect_fire(self, image: np.ndarray) -> None:
-        """
-        Detect fire position within Map.
-        Fire in HSV: red-orange Hue (0-15), high Saturation (160-255), Value (150-255).
-        """
-        image_warped = self.warp(image)
-        if image_warped is None:
-            logger.error("Unable to warp Image.")
-            return
+    def annotate_tags(self, frame: np.ndarray) -> np.ndarray:
+        """Return a copy of the camera frame with all detected ArUco tags drawn on it."""
+        image = frame.copy()
+        corners, ids, _ = self._detector.detectMarkers(frame)
+        logger.debug(f"Detected markers: {None if ids is None else ids.flatten().tolist()}")
+        if ids is not None:
+            cv2.aruco.drawDetectedMarkers(image, corners, ids)
 
-        pos = self._find_blob_center(image_warped, (0, 160, 150), (15, 255, 255))
-        self._map.goal_state = State(position=pos, heading=None)
-        logger.info(f"Found Goal State= {pos}")
-
-    def _detect_start(self, robot_tag_id: int, frame: np.ndarray) -> None:
-        """
-        Detect robot start position within Map.
-        Falls back to white blob detection, calls public get_robot_state() during generate().
-        """
-        robot_state = self.get_robot_state(robot_tag_id=robot_tag_id, frame=frame)
-        if not robot_state:
-            logger.error("Unable to detect Roobt State.")
-            return
-        self._map.start_state = robot_state
-        logger.info(f"Found Start State= {robot_state}")
+        return image
 
     def warp(self, frame: np.ndarray) -> np.ndarray | None:
         """
@@ -273,7 +283,7 @@ class MapHandler:
             logger.error("Map perspective transform is not initialized. Call generate() first.")
             return None
 
-        robot_tags = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
+        robot_tags = get_aruco_tag(detector=self._detector, image=warped, tag_ids=[robot_tag_id])
 
         if not robot_tags:
             pos = self._find_blob_center(frame, (0, 0, 200), (179, 55, 255))

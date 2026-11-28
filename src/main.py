@@ -10,7 +10,7 @@ from path_planning import PathPlanner
 from tdmclient import ClientAsync
 from utils_online import apply_command
 
-DEBUG = True
+DEBUG = False
 CAMERA_INDEX = 1
 MAP_TAG_IDS = [0, 1, 2, 3]
 ROBOT_TAG_ID = 4
@@ -75,8 +75,8 @@ async def main():
     client, node = await setup_robot()
     cam = cv2.VideoCapture(CAMERA_INDEX)
 
-    map_handler = MapHandler(debug=DEBUG, map_tag_ids=MAP_TAG_IDS, robot_tag_id=ROBOT_TAG_ID)
-    path_planner = PathPlanner(debug=DEBUG)
+    map_handler = MapHandler(map_tag_ids=MAP_TAG_IDS, robot_tag_id=ROBOT_TAG_ID)
+    path_planner = PathPlanner()
     map: Map | None = None
     path: Path | None = None
 
@@ -96,7 +96,7 @@ async def main():
                 map_image = path_planner.display(map=map, path=path, base=map_handler.display(robot_state=robot_state))
 
             image = visualizer.render(
-                camera_frame=frame,
+                camera_frame=map_handler.annotate_tags(frame),
                 warped_frame=warped,
                 map_image=map_image,
                 particles_image=particles_image,
@@ -129,6 +129,7 @@ async def main():
                 path, explored, op_count = path_planner.plan(
                     map=map, prune=PATH_PRUNE, lookahead_distance=PATH_LOOKAHEAD_DISTANCE
                 )
+                logger.info(f"Path={path}")
                 if path is None:
                     logger.error("Path was not generated correctly. Press 'm' to retry.")
                     continue

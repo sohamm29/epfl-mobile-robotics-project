@@ -6,11 +6,10 @@ class LocalAvoider:
     PID Controller used to follow the path.
     """
 
-    def __init__(self, debug: bool = False) -> None:
+    def __init__(self) -> None:
         """
         Instantiate all the K_p, K_i and K_d Gains and Anti-Windup and Derivative Filtering for Robustness.
         """
-        self._debug = debug
 
     def should_activate(self, data: SensorData) -> bool:
         """

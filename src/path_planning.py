@@ -14,16 +14,11 @@ MOVEMENT_WEIGHT = 1.0
 
 
 class PathPlanner:
-    def __init__(self, debug: bool = False):
+    def __init__(self):
         """
         Function called on class instantiation, i.e. with planner = PathPlanner().
         Handles A* configuration and path computation over a generated Grid.
-
-        Args:
-         - debug (bool): Activates logging and debug visualization for the search
-                         process and final path.
         """
-        self.debug = debug
 
     def display(
         self,
@@ -156,6 +151,7 @@ class PathPlanner:
             else:
                 ideal_path = self._convert_path_from_cells_to_points(ideal_path, map)
 
+            logger.info(f"Path={ideal_path}")
             return ideal_path, explored, operation_count
         else:
             logger.info("Path planning could not find a solution.")

@@ -9,11 +9,10 @@ class PIDController:
     PID Controller used to follow the path.
     """
 
-    def __init__(self, lookahead_dist: int = 3, heading_threshold: int = 2, debug: bool = False) -> None:
+    def __init__(self, lookahead_dist: int = 3, heading_threshold: int = 2) -> None:
         """
-        Instantiate Path Follower with dbeug flag.
+        Instantiate Path Follower.
         """
-        self._debug: bool = debug
         self._lookahead_dist = lookahead_dist
         self._tgt_waypoint_idx: int = 0
         self._heading_threshold: int = heading_threshold

@@ -26,12 +26,10 @@ class StateMachine:
         pose_estimator: PoseEstimator,
         path_follower: PIDController,
         local_avoider: LocalAvoider,
-        debug: bool = False,
     ) -> None:
         """
         Instantiate instance of State Machine for Robot Operation.
         """
-        self._debug: bool = debug
         self._mode: Mode = Mode.PATH_FOLLOWING
         self._current_state: State = map.start_state
 

@@ -15,6 +15,7 @@ ROBOT_COLOR = (0, 165, 255)
 PARTICLE_COLOR = (255, 0, 255)
 ESTIMATE_COLOR = (0, 0, 255)
 GRIDLINE_COLOR = (220, 220, 220)
+TAG_COLOR = (0, 255, 0)
 
 
 def to_px(row: float, col: float, scale: float) -> tuple[int, int]:

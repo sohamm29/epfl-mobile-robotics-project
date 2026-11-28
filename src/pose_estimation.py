@@ -26,7 +26,6 @@ class PoseEstimator:
 
     def __init__(
         self,
-        debug: bool = False,
         x_pos: float = 0.0,
         y_pos: float = 0.0,
         heading: float = 0.0,
@@ -35,7 +34,6 @@ class PoseEstimator:
         """
         Instantiate the filter with all particles around the given start pose.
         """
-        self._debug: bool = debug
         with open(CONFIG_PATH) as f:
             self._config: dict = yaml.safe_load(f)
         self._pf: dict = self._config["particle_filter"]
