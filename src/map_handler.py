@@ -1,10 +1,9 @@
 import cv2
-import matplotlib.pyplot as plt
 import numpy as np
 from data_types import Map, Point, State
 from loguru import logger
-from matplotlib.patches import Patch
-from utils import get_aruco_tag
+from utils_offline import get_aruco_tag
+from visualizer import GOAL_COLOR, ROBOT_COLOR, START_COLOR, draw_pose, grid_to_image, to_px
 
 SPACEBAR_KEY_VAL = 32
 PX_PER_CELL = 20
@@ -201,76 +200,42 @@ class MapHandler:
         sr, sc = self._map.start_state.position
         gr, gc = self._map.goal_state.position
 
+        self._map.start_state = State(position=(sr + 1, sc + 1), heading=self._map.start_state.heading)
+        self._map.goal_state = State(position=(gr + 1, gc + 1), heading=self._map.goal_state.heading)
+
         if self._dilation_mask is not None:
             # update dilation to match padding added to map
             self._dilation_mask = np.pad(self._dilation_mask, pad_width=1, mode="constant", constant_values=0)
 
-    def _display_map(self, raw_image: np.ndarray, warped_image: np.ndarray) -> None:
+    def display(self, robot_state: State | None = None, px_per_cell: int = 10) -> np.ndarray | None:
         """
-        Display 3 subplots:
-        1. Raw camera image
-        2. Warped and preprocessed image
-        3. Occupancy grid (showing obstacles and obstacle dilation margin)
+        Return a BGR image of the occupancy grid (obstacles black, dilation grey),
+        with start (blue), goal (red) and, if given, the robot pose (orange).
+        Returns None if no map has been generated yet.
         """
         if self._map.grid is None:
-            return
+            return None
 
-        fig, axes = plt.subplots(1, 3, figsize=(15, 5))
-
-        axes[0].imshow(cv2.cvtColor(raw_image, cv2.COLOR_BGR2RGB))
-        axes[0].set_title("1. Raw Camera Image")
-
-        axes[1].imshow(cv2.cvtColor(warped_image, cv2.COLOR_BGR2RGB))
-        axes[1].set_title("2. Warped & Preprocessed Image")
-
-        # Visual grid: 0 = free (white), 0.45 = dilation (gray), 1 = obstacle (black)
-        display_grid = self._map.grid.astype(float)
-        axes[2].imshow(display_grid, cmap="Greys", vmin=0.0, vmax=np.max(display_grid), origin="upper")
-        rows, cols = self._map.dimensions
-        axes[2].set_xticks(np.arange(cols))
-        axes[2].set_yticks(np.arange(rows))
-        axes[2].set_xticks(np.arange(-0.5, cols, 1), minor=True)
-        axes[2].set_yticks(np.arange(-0.5, rows, 1), minor=True)
-        axes[2].grid(which="minor", color="lightgray", linestyle="-", linewidth=0.75)
-        axes[2].tick_params(which="minor", bottom=False, left=False)
-        axes[2].scatter(
-            self._map.start_state.position[1],
-            self._map.start_state.position[0],
-            c="blue",
-            s=80,
-            label="Start",
-        )
-        axes[2].scatter(
-            self._map.goal_state.position[1],
-            self._map.goal_state.position[0],
-            c="red",
-            s=80,
-            label="Goal",
-        )
-        axes[2].set_title("3. Occupancy Grid")
-
-        handles, labels = axes[2].get_legend_handles_labels()
-        handles.append(Patch(facecolor="black", edgecolor="black", label="Obstacle"))
-        if self._dilation_margin > 0:
-            handles.append(
-                Patch(
-                    facecolor="gray",
-                    edgecolor="black",
-                    label=f"Obstacle Dilation (+{self._dilation_margin} cell)",
-                )
-            )
-        axes[2].legend(handles=handles, loc="upper left", bbox_to_anchor=(1.05, 1), borderaxespad=0.0)
-
-        plt.tight_layout()
-        plt.show()
+        image = grid_to_image(self._map.grid, px_per_cell, OBSTACLE_WEIGHT)
+        cv2.circle(image, to_px(*self._map.start_state.position, px_per_cell), 6, START_COLOR, -1)
+        cv2.circle(image, to_px(*self._map.goal_state.position, px_per_cell), 6, GOAL_COLOR, -1)
+        if robot_state is not None:
+            draw_pose(image, to_px(*robot_state.position, px_per_cell), robot_state.heading, ROBOT_COLOR)
+        return image
 
     def _detect_fire(self, image: np.ndarray) -> None:
         """
         Detect fire position within Map.
         Fire in HSV: red-orange Hue (0-15), high Saturation (160-255), Value (150-255).
         """
-        pos = self._find_blob_center(image, (0, 160, 150), (15, 255, 255))
+        image_warped = self.warp(image)
+        if image_warped is None:
+            logger.error("Unable to warp Image.")
+            return
+
+        pos = self._find_blob_center(image_warped, (0, 160, 150), (15, 255, 255))
         self._map.goal_state = State(position=pos, heading=None)
+        logger.info(f"Found Goal State= {pos}")
 
     def _detect_start(self, robot_tag_id: int, frame: np.ndarray) -> None:
         """
@@ -282,6 +247,16 @@ class MapHandler:
             logger.error("Unable to detect Roobt State.")
             return
         self._map.start_state = robot_state
+        logger.info(f"Found Start State= {robot_state}")
+
+    def warp(self, frame: np.ndarray) -> np.ndarray | None:
+        """
+        Return the top-down (warped) view of a camera frame, using the transform found in generate().
+        Returns None if generate() has not been called successfully yet.
+        """
+        if self._transform_matrix is None or self._warped_size == (0, 0):
+            return None
+        return cv2.warpPerspective(frame, self._transform_matrix, self._warped_size)
 
     def get_robot_state(
         self,
@@ -293,11 +268,11 @@ class MapHandler:
         and return its State in padded grid coordinates (row, col) and heading (degrees).
         Returns None if the camera is covered or the tag is not visible.
         """
-        if self._transform_matrix is None or self._warped_size == (0, 0):
+        warped = self.warp(frame)
+        if warped is None:
             logger.error("Map perspective transform is not initialized. Call generate() first.")
             return None
 
-        warped = cv2.warpPerspective(frame, self._transform_matrix, self._warped_size)
         robot_tags = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
 
         if not robot_tags:
@@ -309,9 +284,9 @@ class MapHandler:
         rows, cols = self._map.dimensions
         row = int(np.clip(px_y // PX_PER_CELL, 0, rows - 1))
         col = int(np.clip(px_x // PX_PER_CELL, 0, cols - 1))
-        # Convert warped pixel coordinates to padded grid coordinates (+1 for post-process padding)
-        row = (px_y / PX_PER_CELL) + 1.0
-        col = (px_x / PX_PER_CELL) + 1.0
+        # Convert warped pixel coordinates to padded grid coordinates
+        row = px_y / PX_PER_CELL
+        col = px_x / PX_PER_CELL
         return State(position=(row, col), heading=robot_tags[0].state.heading)
 
     def generate(
@@ -359,8 +334,5 @@ class MapHandler:
         self._detect_fire(frame)
         self._detect_start(self._robot_tag_id, frame)
         self._post_process_grid()
-
-        if self._debug:
-            self._display_map(raw_image=frame, warped_image=preproc_and_warped_image)
 
         return self._map

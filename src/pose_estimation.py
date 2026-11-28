@@ -1,9 +1,11 @@
 from pathlib import Path
 
+import cv2
 import numpy as np
 import yaml
 from data_types import SensorData, State
 from loguru import logger
+from visualizer import ESTIMATE_COLOR, GRIDLINE_COLOR, PARTICLE_COLOR, draw_pose, to_px
 
 CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
@@ -177,19 +179,23 @@ class PoseEstimator:
         heading = np.degrees(np.arctan2(self._weights @ np.sin(h), self._weights @ np.cos(h)))
         return State(position=(float(x), float(y)), heading=float(heading))
 
-    def _display(self) -> None:
+    def display(self, width_cm: float, height_cm: float, px_per_cm: int = 5, gridline_cm: int = 10) -> np.ndarray:
         """
-        Plot the particle cloud and the estimate (debug only).
+        Return a BGR image of the particle cloud (magenta) and the estimate (red pose),
+        on its own white canvas of width_cm x height_cm, with grey lines every gridline_cm.
+        Same frame as the filter: x right, y down, in cm.
         """
-        import matplotlib.pyplot as plt
+        w, h = int(width_cm * px_per_cm), int(height_cm * px_per_cm)
+        image = np.full((h, w, 3), 255, dtype=np.uint8)
+        for x in range(0, w, gridline_cm * px_per_cm):
+            cv2.line(image, (x, 0), (x, h), GRIDLINE_COLOR, 1)
+        for y in range(0, h, gridline_cm * px_per_cm):
+            cv2.line(image, (0, y), (w, y), GRIDLINE_COLOR, 1)
+
+        for x, y, _ in self._particles:
+            cv2.circle(image, to_px(y, x, px_per_cm), 2, PARTICLE_COLOR, -1)
 
         est = self.get_estimate()
-        _, ax = plt.subplots(figsize=(5, 5))
-        ax.scatter(self._particles[:, 0], self._particles[:, 1], s=2, alpha=0.3, label="particles")
-        ax.plot(*est.position, "r+", markersize=12, label="estimate")
-        ax.invert_yaxis()  # y points down, like the map
-        ax.set_aspect("equal")
-        ax.set_xlabel("x (cm)")
-        ax.set_ylabel("y (cm)")
-        ax.legend()
-        plt.show()
+        x, y = est.position
+        draw_pose(image, to_px(y, x, px_per_cm), est.heading, ESTIMATE_COLOR)
+        return image

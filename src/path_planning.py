@@ -1,13 +1,13 @@
 from heapq import heappop, heappush
 from time import perf_counter
 
-import matplotlib.pyplot as plt
+import cv2
 import numpy as np
 from data_types import Map, Path, Point, State
 from loguru import logger
 from map_handler import OBSTACLE_WEIGHT
-from matplotlib.patches import Patch
-from utils import angle_diff
+from utils_offline import angle_diff
+from visualizer import EXPLORED_COLOR, PATH_COLOR, grid_to_image, to_px
 
 TURNING_WEIGHT = 5.0 / 180.0
 MOVEMENT_WEIGHT = 1.0
@@ -25,55 +25,39 @@ class PathPlanner:
         """
         self.debug = debug
 
-    def _display_path(self, map: Map, path: Path, explored: set[Point] | None = None) -> None:
+    def display(
+        self,
+        map: Map,
+        path: Path | None,
+        explored: set[Point] | None = None,
+        base: np.ndarray | None = None,
+        px_per_cell: int = 10,
+    ) -> np.ndarray | None:
         """
-        Function to display the output Path overlaid on the occupancy Grid.
+        Return a BGR image of the path (green) on top of the occupancy grid.
+        - explored: optional set of explored cells (row, col), drawn in light green.
+        - base: optional image to draw on, e.g. MapHandler.display() (must be drawn with the same px_per_cell).
+        Returns None if the map has no grid.
         """
         if map.grid is None:
-            return
+            return None
 
-        fig, ax = plt.subplots(figsize=(5, 5))
+        image = base.copy() if base is not None else grid_to_image(map.grid, px_per_cell, OBSTACLE_WEIGHT)
 
-        display_grid = map.grid.astype(float)
-        ax.imshow(display_grid, cmap="Greys", vmin=0.0, vmax=np.max(display_grid), origin="upper")
+        for row, col in explored or ():
+            if map.grid[int(row), int(col)] > 0:
+                continue  # keep obstacles and dilation visible
+            x, y = to_px(row, col, px_per_cell)
+            cv2.rectangle(image, (x, y), (x + px_per_cell - 1, y + px_per_cell - 1), EXPLORED_COLOR, -1)
 
-        path_rows = [row for row, _ in path.waypoints]
-        path_cols = [col for _, col in path.waypoints]
-        path_overlay = np.zeros_like(display_grid)
-        for row, col in path.waypoints:
-            path_overlay[row, col] = 1.0
-        if explored:
-            for waypoint in explored:
-                if path_overlay[waypoint[0], waypoint[1]] != 1.0:
-                    path_overlay[waypoint[0], waypoint[1]] = 0.5
-        ax.imshow(
-            np.ma.masked_equal(path_overlay, 0.0),
-            cmap="Greens",
-            vmin=0.0,
-            vmax=1.0,
-            alpha=0.6,
-            origin="upper",
-        )
-
-        rows, cols = map.dimensions
-        ax.set_xticks(np.arange(cols))
-        ax.set_yticks(np.arange(rows))
-        ax.set_xticks(np.arange(-0.5, cols, 1), minor=True)
-        ax.set_yticks(np.arange(-0.5, rows, 1), minor=True)
-        ax.grid(which="minor", color="lightgray", linestyle="-", linewidth=0.75)
-        ax.tick_params(which="minor", bottom=False, left=False)
-        ax.plot(path_cols, path_rows, color="limegreen", linewidth=2, marker="o", label="Path")
-        ax.scatter(map.start_state.position[1], map.start_state.position[0], c="blue", s=80, label="Start", zorder=3)
-        ax.scatter(map.goal_state.position[1], map.goal_state.position[0], c="red", s=80, label="Goal", zorder=3)
-
-        ax.set_title("Occupancy Grid w/ Path")
-
-        handles, labels = ax.get_legend_handles_labels()
-        handles.append(Patch(facecolor="black", edgecolor="black", label="Obstacle"))
-        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.05, 1), borderaxespad=0.0)
-
-        plt.tight_layout()
-        plt.show()
+        if path is not None and path.waypoints:
+            # waypoints are in cm (row, col order) -> divide by cell resolution to get cells
+            res = map.cell_resolution
+            pts = np.array([to_px(r / res, c / res, px_per_cell) for r, c in path.waypoints], dtype=np.int32)
+            cv2.polylines(image, [pts], isClosed=False, color=PATH_COLOR, thickness=2)
+            for p in pts:
+                cv2.circle(image, (int(p[0]), int(p[1])), 3, PATH_COLOR, -1)
+        return image
 
     def _heuristic(self, a: State, b: State) -> float:
         """
@@ -165,11 +149,12 @@ class PathPlanner:
             solution.reverse()
 
             ideal_path = Path(waypoints=solution, cost=g_costs[G.position])
-            if self.debug:
-                self._display_path(map, ideal_path, explored=explored)
 
+            # Both branches return waypoints in cm (row, col order)
             if prune:
                 ideal_path = self._line_of_sight_pruning(map, ideal_path, lookahead_distance, max_cost)
+            else:
+                ideal_path = self._convert_path_from_cells_to_points(ideal_path, map)
 
             return ideal_path, explored, operation_count
         else:
@@ -252,8 +237,6 @@ class PathPlanner:
         logger.info(f"Original Path Size = {len(path.waypoints)} Pruned Path Size = {len(pruned_path.waypoints)}")
         logger.info(f"Pruning Duration = {(end_time - start_time):.4f}s")
         logger.debug(f"Prunned Path= {pruned_path}")
-        if self.debug:
-            self._display_path(map, pruned_path)
         return self._convert_path_from_cells_to_points(pruned_path, map)
 
     def _convert_path_from_cells_to_points(self, path: Path, grid_map: Map) -> Path:
