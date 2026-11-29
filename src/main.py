@@ -2,17 +2,18 @@ import asyncio
 import sys
 
 import cv2
-from local_avoidance import LocalAvoider
-from path_following_pid import PIDController
-from pose_estimation import PoseEstimator
-from state_machine import StateMachine
+import numpy as np
 import visualizer
 from data_types import Command, Map, Path, State
+from local_avoidance import LocalAvoider
 from loguru import logger
 from map_handler import MapHandler
+from path_following import PathFollower
 from path_planning import PathPlanner
+from pose_estimation import PoseEstimator
+from state_machine import StateMachine
 from tdmclient import ClientAsync
-from utils_online import apply_command, read_sensor_data
+from utils import apply_command
 
 DEBUG = False
 CAMERA_INDEX = 1
@@ -26,7 +27,7 @@ PATH_PRUNE = True
 PATH_LOOKAHEAD_DISTANCE = 7
 
 
-def setup_logger():
+async def setup_logger():
     """
     Setup logger configuration so that it outputs "DEBUG" level logs depending on the DEBUG flag
     """
@@ -35,6 +36,9 @@ def setup_logger():
 
 
 async def wait_for_available_node(client, timeout=15):
+    """
+    Ensures Robot is active and accepting connections, once active returns the node.
+    """
     for _ in range(int(timeout / 0.2)):
         for n in client.nodes:
             if n.status == 2:  # available
@@ -49,8 +53,6 @@ async def setup_robot():
     """
     client = ClientAsync()
     node = await wait_for_available_node(client)
-    # node = await client.wait_for_node()
-
     await node.lock()
     await node.register_events([("actuate", 5)])  # register custom event
 
@@ -80,86 +82,129 @@ async def setup_robot():
     return client, node
 
 
+async def offline_loop(
+    map_handler: MapHandler, undistorted_frame: np.ndarray, path_planner: PathPlanner
+) -> tuple[Map, Path] | None:
+    """
+    Generate the Map and Path for the robot.
+    """
+    map = map_handler.generate(
+        cell_resolution=MAP_CELL_RESOLUTION,
+        map_width=MAP_CELL_WIDTH,
+        map_height=MAP_CELL_HEIGHT,
+        frame=undistorted_frame,
+        dilation_margin=MAP_DILATION_MARGIN,
+    )
+    if map is None:
+        return None
+    logger.info("Map Generated.")
+
+    path, explored, op_count = path_planner.plan(map=map, prune=PATH_PRUNE, lookahead_distance=PATH_LOOKAHEAD_DISTANCE)
+    if path is None:
+        return None
+
+    logger.info(f"Path Generated, Explored={len(explored)} cells, and Cost={op_count}. Path={path}")
+    return map, path
+
+
+async def visualise(
+    map_handler: MapHandler,
+    path_planner: PathPlanner,
+    undistorted_frame: np.ndarray,
+    robot_state: State | None = None,
+    map: Map | None = None,
+    path: Path | None = None,
+) -> None:
+    """
+    View the diagram in a boxed display, rendering the map, camera feed and particle estimation.
+    """
+    map_image: np.ndarray | None = None
+
+    if map is not None and path is not None:
+        map_image = path_planner.display(map=map, path=path, base=map_handler.display(robot_state=robot_state))
+
+    image = visualizer.render(
+        camera_frame=map_handler.annotate_tags(undistorted_frame),
+        warped_frame=map_handler.warp(undistorted_frame),
+        map_image=map_image,
+        particles_image=None,
+        status="m: map + plan | q: quit",
+    )
+    visualizer.show(image)
+
+
 async def main():
     """
     Main loop handling robot application.
     """
-    # setup logger and robot client
-    setup_logger()
+    await setup_logger()
     client, node = await setup_robot()
     cam = cv2.VideoCapture(CAMERA_INDEX)
 
-    map_handler = MapHandler(map_tag_ids=MAP_TAG_IDS, robot_tag_id=ROBOT_TAG_ID)
-    path_planner = PathPlanner()
+    map_handler: MapHandler = MapHandler(map_tag_ids=MAP_TAG_IDS, robot_tag_id=ROBOT_TAG_ID)
+    path_planner: PathPlanner = PathPlanner()
+    path_follower: PathFollower = PathFollower()
+    local_avoider: LocalAvoider = LocalAvoider()
+    pose_estimator: PoseEstimator | None = None
+    state_machine: StateMachine | None = None
+
     map: Map | None = None
     path: Path | None = None
     robot_state: State | None = None
+    undistorted_frame: np.ndarray | None = None
 
     try:
         while True:
+            # read camera frames in a loop, check if can read camera
             check, frame = cam.read()
             if not check:
                 raise Exception("Issue while reading camera frame. Exiting...")
-            undistort_frame = map_handler.undistort(frame)
 
-            warped = None
-            map_image = None
-            particles_image = None
+            # undistort the map with the camera calibration matrix
+            undistorted_frame = map_handler.undistort(frame)
+
+            # run the visualizer which renders camera fram
+            await visualise(
+                map_handler=map_handler,
+                path_planner=path_planner,
+                map=map,
+                path=path,
+                robot_state=robot_state,
+                undistorted_frame=undistorted_frame,
+            )
+
+            # setup keystroke check
             key = cv2.waitKey(1) & 0xFF
 
-            if map is not None:
-                warped = map_handler.warp(undistort_frame)
-                robot_state = map_handler.get_robot_state(robot_tag_id=ROBOT_TAG_ID, frame=undistort_frame)
-                map_image = path_planner.display(map=map, path=path, base=map_handler.display(robot_state=robot_state))
-
-            image = visualizer.render(
-                camera_frame=map_handler.annotate_tags(undistort_frame),
-                warped_frame=warped,
-                map_image=map_image,
-                particles_image=particles_image,
-                status="m: map + plan | d: drive | q: quit",
-            )
-            visualizer.show(image)
-
+            # when 'm' is pressed run the offline map generation and path planning loop
             if key == ord("m"):
-                # offline step: Map Generation, then Global Path Planning
-                map = map_handler.generate(
-                    cell_resolution=MAP_CELL_RESOLUTION,
-                    map_width=MAP_CELL_WIDTH,
-                    map_height=MAP_CELL_HEIGHT,
-                    frame=undistort_frame,
-                    dilation_margin=MAP_DILATION_MARGIN,
-                )
-                if map is None:
-                    logger.error("Map was not generated correctly. Press 'm' to retry.")
-                    continue
-                logger.info("Map Generated.")
+                await offline_loop(map_handler=map_handler, undistorted_frame=undistorted_frame, path_planner=path_planner)
 
-                path, explored, op_count = path_planner.plan(
-                    map=map, prune=PATH_PRUNE, lookahead_distance=PATH_LOOKAHEAD_DISTANCE
-                )
-                if path is None:
-                    logger.error("Path was not generated correctly. Press 'm' to retry.")
-                    continue
-                logger.info(f"Path Generated, Explored={len(explored)} cells, and Cost={op_count}. Path={path}")
+            # here we run the online loop, assuming we have both map and path
+            if map is not None and path is not None:
+                # get state of robot and setup pose estimator
+                robot_state = map_handler.get_robot_state(robot_tag_id=ROBOT_TAG_ID, frame=undistorted_frame)
+                if not robot_state:
+                    raise Exception("Unable to get Robot's Pose.")
+                pose_estimator = PoseEstimator(init_state=robot_state)
 
-            if key == ord("d"):
-
-                if map is None:
-                    
+                # if state machine not created yet, create it
                 state_machine = StateMachine(
                     map=map,
                     map_handler=map_handler,
                     path_planner=path_planner,
-                    pose_estimator=PoseEstimator(),
-                    path_follower=PIDController(),
-                    local_avoider=LocalAvoider()
+                    pose_estimator=pose_estimator,
+                    path_follower=path_follower,
+                    local_avoider=local_avoider,
                 )
 
+                # TODO: Add actual Sensor data aquisition using utils.py and step() in State Machine
+                _ = state_machine.mode()
+
+            # when 'q' pressed quit the loop
             if key == ord("q"):
                 break
-            # 5. Let tdmclient process incoming messages (keeps node.v sensor values fresh)
-            await client.sleep(0.01)
+
     finally:
         await apply_command(node, Command(0, 0, (0, 0, 0)))
         cam.release()

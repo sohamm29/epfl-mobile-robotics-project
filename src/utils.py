@@ -1,6 +1,6 @@
 import cv2
 import numpy as np
-from data_types import ArucoTag, State
+from data_types import ArucoTag, Command, SensorData, State
 
 
 def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> list[ArucoTag] | None:
@@ -8,7 +8,7 @@ def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> list[ArucoTag] | Non
     Given a aruco tag_id, return information on the tag's state (position, heading).
     Useful to get information on Robot's actual position.
     """
-    aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_1000)
+    aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50)
     detector = cv2.aruco.ArucoDetector(aruco_dict, cv2.aruco.DetectorParameters())
 
     tags, ids, _ = detector.detectMarkers(image)
@@ -70,3 +70,34 @@ def angle_diff(a: float, b: float) -> float:
     """
     delta = b - a
     return angle_clamp(delta)
+
+
+def read_sensor_data(node, robot_pose_from_camera: State, dt: float) -> SensorData:
+    """Collect Thymio onboard sensors and overhead camera ArUco pose into SensorData."""
+
+    return SensorData(
+        prox_horizontal=list(node.v.prox.horizontal),
+        prox_ground=list(node.v.prox.ground.delta),
+        motor_speeds=[
+            int(node.v.motor.left.speed),
+            int(node.v.motor.right.speed),
+        ],
+        dt=dt,
+        pose_from_camera=robot_pose_from_camera,
+    )
+
+
+async def apply_command(node, cmd: Command) -> None:
+    """Convert a Command dataclass into an event sent to the Thymio."""
+    r, g, b = cmd.leds_top
+    await node.send_events(
+        {
+            "actuate": [
+                int(cmd.motor_left_speed),
+                int(cmd.motor_right_speed),
+                int(r),
+                int(g),
+                int(b),
+            ]
+        }
+    )

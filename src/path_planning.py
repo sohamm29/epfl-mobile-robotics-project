@@ -6,7 +6,7 @@ import numpy as np
 from data_types import Map, Path, Point, State
 from loguru import logger
 from map_handler import OBSTACLE_WEIGHT
-from utils_offline import angle_diff
+from utils import angle_diff
 from visualizer import EXPLORED_COLOR, PATH_COLOR, grid_to_image, to_px
 
 TURNING_WEIGHT = 5.0 / 180.0

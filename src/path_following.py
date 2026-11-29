@@ -1,10 +1,10 @@
 import numpy as np
 from data_types import Command, Path, State
 from loguru import logger
-from utils_offline import angle_diff
+from utils import angle_diff
 
 
-class PIDController:
+class PathFollower:
     """
     PID Controller used to follow the path.
     """

@@ -8,7 +8,7 @@ from loguru import logger
 CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
 
-class MapCamera:
+class MapCameraCalibrator:
     def __init__(self, img_count: int = 15) -> None:
         self._img_count = img_count
 
@@ -118,14 +118,14 @@ class MapCamera:
         with open(CONFIG_PATH) as f:
             calib_params = yaml.safe_load(f)["camera_calibration"]
             w, h = map(int, calib_params["size"])
-        return (
+        return [
             np.array(calib_params["camera_matrix"], dtype=np.float64).reshape(3, 3),
             np.array(calib_params["dist_coeff"], dtype=np.float64).ravel(),
             w,
             h,
-        )
+        ]
 
 
 if __name__ == "__main__":
-    map_camera = MapCamera()
+    map_camera = MapCameraCalibrator()
     map_camera.calibrate_camera(load_images=True)

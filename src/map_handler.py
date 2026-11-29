@@ -4,8 +4,8 @@ import cv2
 import numpy as np
 from data_types import Map, Point, State
 from loguru import logger
-from map_camera import MapCamera
-from utils_offline import get_aruco_tag
+from map_camera_calibrator import MapCameraCalibrator
+from utils import get_aruco_tag
 from visualizer import GOAL_COLOR, ROBOT_COLOR, START_COLOR, draw_pose, grid_to_image, to_px
 
 SPACEBAR_KEY_VAL = 32
@@ -13,7 +13,6 @@ PX_PER_CELL = 20
 OBSTACLE_DETECTION_NOISE_THRESHOLD = 50
 DILATION_DECAY_RATE = 0.4
 OBSTACLE_WEIGHT = 10
-
 TREE_HSV_LOW = np.array([90, 60, 50])
 TREE_HSV_HIGH = np.array([130, 100, 100])
 FIRE_HSV_LOW = np.array([0, 25, 60])
@@ -41,11 +40,12 @@ class MapHandler:
         self._warped_size: tuple[int, int] = (0, 0)
         self._dilation_mask: np.ndarray | None = None
         self._dilation_margin: int = 0
+
         detector_params = cv2.aruco.DetectorParameters()
         detector_params.markerBorderBits = 1
         self._detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50), detector_params)
 
-        cam_matrix, dist_coeff, w, h = MapCamera().load_calibration()
+        cam_matrix, dist_coeff, w, h = MapCameraCalibrator().load_calibration()
         new_cam_matrix, roi = cv2.getOptimalNewCameraMatrix(cam_matrix, dist_coeff, (w, h), alpha=0)
         self._cam_map1, self._cam_map2 = cv2.initUndistortRectifyMap(
             cam_matrix, dist_coeff, None, new_cam_matrix, (w, h), cv2.CV_16SC2
@@ -160,7 +160,6 @@ class MapHandler:
             return
         rows, cols = self._map.dimensions
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-
         raw_mask = cv2.inRange(hsv, TREE_HSV_LOW, TREE_HSV_HIGH)
 
         # mask is on original image, resize to col, rows and interpolate between 0 - 255, check
@@ -272,7 +271,6 @@ class MapHandler:
         logger.debug(f"Detected markers: {None if ids is None else ids.flatten().tolist()}")
         if ids is not None:
             cv2.aruco.drawDetectedMarkers(image, corners, ids)
-
         return image
 
     def undistort(self, frame: np.ndarray) -> np.ndarray:

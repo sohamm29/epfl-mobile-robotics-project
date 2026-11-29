@@ -2,7 +2,7 @@ from data_types import Command, Map, Mode, SensorData, State
 from local_avoidance import LocalAvoider
 from loguru import logger
 from map_handler import MapHandler
-from path_following_pid import PIDController
+from path_following import PathFollower
 from path_planning import PathPlanner
 from pose_estimation import PoseEstimator
 
@@ -24,7 +24,7 @@ class StateMachine:
         map_handler: MapHandler,
         path_planner: PathPlanner,
         pose_estimator: PoseEstimator,
-        path_follower: PIDController,
+        path_follower: PathFollower,
         local_avoider: LocalAvoider,
     ) -> None:
         """
@@ -36,7 +36,7 @@ class StateMachine:
         self._map = map
         self._map_handler: MapHandler = map_handler
         self._path_planner: PathPlanner = path_planner
-        self._path_follower: PIDController = path_follower
+        self._path_follower: PathFollower = path_follower
         self._pose_estimator: PoseEstimator = pose_estimator
         self._local_avoider: LocalAvoider = local_avoider
 
