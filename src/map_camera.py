@@ -110,7 +110,8 @@ class MapCamera:
     def load_calibration(self) -> list:
         with open(CONFIG_PATH) as f:
             calib_params = yaml.safe_load(f)["camera_calibration"]
-        return calib_params["camera_matrix"], calib_params["dist_coeff"]
+            w, h = map(int, calib_params["size"])
+        return calib_params["camera_matrix"], calib_params["dist_coeff"], w, h
 
 if __name__=="__main__":
     map_camera = MapCamera()

@@ -1,9 +1,12 @@
 import cv2
 import numpy as np
 from data_types import Map, Point, State
+from map_camera import MapCamera
 from loguru import logger
 from utils_offline import get_aruco_tag
 from visualizer import GOAL_COLOR, ROBOT_COLOR, START_COLOR, draw_pose, grid_to_image, to_px
+from pathlib import Path
+import yaml
 
 SPACEBAR_KEY_VAL = 32
 PX_PER_CELL = 20
@@ -11,6 +14,7 @@ OBSTACLE_DETECTION_NOISE_THRESHOLD = 50
 DILATION_DECAY_RATE = 0.4
 OBSTACLE_WEIGHT = 10
 
+CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
 class MapHandler:
     def __init__(self, map_tag_ids: list[int], robot_tag_id: int):
@@ -29,9 +33,15 @@ class MapHandler:
         self._warped_size: tuple[int, int] = (0, 0)
         self._dilation_mask: np.ndarray | None = None
         self._dilation_margin: int = 0
+        detector_params = cv2.aruco.DetectorParameters()
+        detector_params.markerBorderBits = 1
         self._detector = cv2.aruco.ArucoDetector(
-            cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_1000), cv2.aruco.DetectorParameters()
+            cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50), detector_params
         )
+        
+        cam_matrix, dist_coeff, w, h = MapCamera().load_calibration()
+        new_cam_matrix, roi = cv2.getOptimalNewCameraMatrix(cam_matrix, dist_coeff, (w, h), alpha=0)
+        self._cam_map1, self._cam_map2 = cv2.initUndistortRectifyMap(cam_matrix, dist_coeff, None, new_cam_matrix, (w, h), cv2.CV_16SC2)
 
     def _locate_aruco_tags(self, image: np.ndarray) -> list[Point]:
         """
@@ -258,6 +268,12 @@ class MapHandler:
             cv2.aruco.drawDetectedMarkers(image, corners, ids)
 
         return image
+
+    def undistort(self, frame: np.ndarray) -> np.ndarray:
+        """
+        Return the camera frame with lens distortion removed, determined through offline camera calibration.
+        """
+        return cv2.remap(frame, self._cam_map1, self._cam_map2, cv2.INTER_LINEAR)
 
     def warp(self, frame: np.ndarray) -> np.ndarray | None:
         """

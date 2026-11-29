@@ -85,18 +85,19 @@ async def main():
             check, frame = cam.read()
             if not check:
                 raise Exception("Issue while reading camera frame. Exiting...")
+            undistort_frame = map_handler.undistort(frame)
 
             warped = None
             map_image = None
             particles_image = None
 
             if map is not None:
-                warped = map_handler.warp(frame)
-                robot_state = map_handler.get_robot_state(robot_tag_id=ROBOT_TAG_ID, frame=frame)
+                warped = map_handler.warp(undistort_frame)
+                robot_state = map_handler.get_robot_state(robot_tag_id=ROBOT_TAG_ID, frame=undistort_frame)
                 map_image = path_planner.display(map=map, path=path, base=map_handler.display(robot_state=robot_state))
 
             image = visualizer.render(
-                camera_frame=map_handler.annotate_tags(frame),
+                camera_frame=map_handler.annotate_tags(undistort_frame),
                 warped_frame=warped,
                 map_image=map_image,
                 particles_image=particles_image,
@@ -115,7 +116,7 @@ async def main():
                     cell_resolution=MAP_CELL_RESOLUTION,
                     map_width=MAP_CELL_WIDTH,
                     map_height=MAP_CELL_HEIGHT,
-                    frame=frame,
+                    frame=undistort_frame,
                     dilation_margin=MAP_DILATION_MARGIN,
                 )
                 if map is None:

@@ -25,3 +25,6 @@ particle_filter:
 kidnapping:
   ground_threshold: 50          # prox.ground.delta: black on ground > 100, lifted ~0 (ground_sensor_test.ipynb)
   min_lifted_steps: 3            # consecutive steps below threshold before declaring kidnapped
+
+camera_calibration:
+  size: [640, 480]
