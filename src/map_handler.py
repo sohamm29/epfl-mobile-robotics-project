@@ -1,12 +1,12 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 from data_types import Map, Point, State
-from map_camera import MapCamera
 from loguru import logger
+from map_camera import MapCamera
 from utils_offline import get_aruco_tag
 from visualizer import GOAL_COLOR, ROBOT_COLOR, START_COLOR, draw_pose, grid_to_image, to_px
-from pathlib import Path
-import yaml
 
 SPACEBAR_KEY_VAL = 32
 PX_PER_CELL = 20
@@ -14,7 +14,15 @@ OBSTACLE_DETECTION_NOISE_THRESHOLD = 50
 DILATION_DECAY_RATE = 0.4
 OBSTACLE_WEIGHT = 10
 
+TREE_HSV_LOW = np.array([90, 60, 50])
+TREE_HSV_HIGH = np.array([130, 100, 100])
+FIRE_HSV_LOW = np.array([0, 25, 60])
+FIRE_HSV_HIGH = np.array([50, 255, 255])
+ROBOT_HSV_LOW = np.array([0, 0, 200])
+ROBOT_HSV_HIGH = np.array([179, 55, 255])
+
 CONFIG_PATH = Path(__file__).with_name("config.yaml")
+
 
 class MapHandler:
     def __init__(self, map_tag_ids: list[int], robot_tag_id: int):
@@ -35,13 +43,13 @@ class MapHandler:
         self._dilation_margin: int = 0
         detector_params = cv2.aruco.DetectorParameters()
         detector_params.markerBorderBits = 1
-        self._detector = cv2.aruco.ArucoDetector(
-            cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50), detector_params
-        )
-        
+        self._detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50), detector_params)
+
         cam_matrix, dist_coeff, w, h = MapCamera().load_calibration()
         new_cam_matrix, roi = cv2.getOptimalNewCameraMatrix(cam_matrix, dist_coeff, (w, h), alpha=0)
-        self._cam_map1, self._cam_map2 = cv2.initUndistortRectifyMap(cam_matrix, dist_coeff, None, new_cam_matrix, (w, h), cv2.CV_16SC2)
+        self._cam_map1, self._cam_map2 = cv2.initUndistortRectifyMap(
+            cam_matrix, dist_coeff, None, new_cam_matrix, (w, h), cv2.CV_16SC2
+        )
 
     def _locate_aruco_tags(self, image: np.ndarray) -> list[Point]:
         """
@@ -102,8 +110,8 @@ class MapHandler:
     def _find_blob_center(
         self,
         image: np.ndarray,
-        lower: tuple[int, int, int],
-        upper: tuple[int, int, int],
+        lower: np.ndarray,
+        upper: np.ndarray,
     ) -> Point:
         """
         Locate the center of the largest color blob within the HSV range
@@ -111,13 +119,13 @@ class MapHandler:
 
         Args:
          - image (np.ndarray): Warped BGR map image.
-         - lower (tuple[int, int, int]): Min (Hue, Saturation, Value) threshold
+         - lower (np.ndarray): Min (Hue, Saturation, Value) threshold
                                          (H: 0-179, S: 0-255, V: 0-255).
-         - upper (tuple[int, int, int]): Max (Hue, Saturation, Value) threshold.
+         - upper (np.ndarray): Max (Hue, Saturation, Value) threshold.
         """
         # Convert BGR to HSV to get brightness stability as BGR is affected more by lighting.
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-        mask = cv2.inRange(hsv, np.array(lower), np.array(upper))
+        mask = cv2.inRange(hsv, lower, upper)
 
         # Extract outer contours of all connected white regions in the mask
         # External as we do not care about inner holes
@@ -153,9 +161,7 @@ class MapHandler:
         rows, cols = self._map.dimensions
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
 
-        green = cv2.inRange(hsv, np.array([35, 40, 30]), np.array([85, 255, 255]))
-        grey = cv2.inRange(hsv, np.array([0, 0, 50]), np.array([179, 30, 200]))
-        raw_mask = cv2.bitwise_or(green, grey)
+        raw_mask = cv2.inRange(hsv, TREE_HSV_LOW, TREE_HSV_HIGH)
 
         # mask is on original image, resize to col, rows and interpolate between 0 - 255, check
         # >threshold to avoid computer noise detecting false obstacles
@@ -205,7 +211,7 @@ class MapHandler:
             logger.error("Unable to warp Image.")
             return
 
-        pos = self._find_blob_center(image_warped, (0, 160, 150), (15, 255, 255))
+        pos = self._find_blob_center(image_warped, FIRE_HSV_LOW, FIRE_HSV_HIGH)
         self._map.goal_state = State(position=pos, heading=None)
         logger.info(f"Found Goal State= {pos}")
 
@@ -302,7 +308,7 @@ class MapHandler:
         robot_tags = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
 
         if not robot_tags:
-            pos = self._find_blob_center(frame, (0, 0, 200), (179, 55, 255))
+            pos = self._find_blob_center(frame, ROBOT_HSV_LOW, ROBOT_HSV_HIGH)
             logger.warning("No Robot Tag found. Resorting to White Blob Filtering")
             return State(position=pos, heading=None)
 

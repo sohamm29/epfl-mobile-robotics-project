@@ -30,12 +30,22 @@ def setup_logger():
     logger.add(sys.stderr, level="DEBUG" if DEBUG else "INFO")
 
 
+async def wait_for_available_node(client, timeout=15):
+    for _ in range(int(timeout / 0.2)):
+        for n in client.nodes:
+            if n.status == 2:  # available
+                return n
+        await client.sleep(0.2)
+    raise TimeoutError("No available Thymio found")
+
+
 async def setup_robot():
     """
     Setup robot with custom event and actuation datatype configuration.
     """
     client = ClientAsync()
-    node = await client.wait_for_node()
+    node = await wait_for_available_node(client)
+    # node = await client.wait_for_node()
 
     await node.lock()
     await node.register_events([("actuate", 5)])  # register custom event
