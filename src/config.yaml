@@ -26,5 +26,22 @@ kidnapping:
   ground_threshold: 50          # prox.ground.delta: black on ground > 100, lifted ~0 (ground_sensor_test.ipynb)
   min_lifted_steps: 3            # consecutive steps below threshold before declaring kidnapped
 
+# Accounting for lens distortion for more accurate data representations
 camera_calibration:
   size: [640, 480]
+  camera_matrix:
+  - - 365.0070346737571
+    - 0.0
+    - 298.8535846307348
+  - - 0.0
+    - 367.3914086244797
+    - 160.91665860492327
+  - - 0.0
+    - 0.0
+    - 1.0
+  dist_coeff:
+  - - -0.17963112600260475
+    - 0.19210392392675696
+    - 0.005807373672502051
+    - -0.002352647821991348
+    - -0.08402562456301221

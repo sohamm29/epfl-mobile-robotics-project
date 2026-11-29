@@ -2,6 +2,7 @@ import cv2
 from pathlib import Path
 import numpy as np
 import yaml
+from loguru import logger
 
 CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
@@ -57,41 +58,55 @@ class MapCamera:
         print(f'reprojection error: {error:.4f} pixels')
         return camera_matrix, dist_coeffs
 
-    def calibrate_camera(self) -> None:
+    def calibrate_camera(self, load_images: bool = False) -> None:
         """
         First take a specific number of images using the camera, then run the camera calibration procedure.
         """
         images = []
-        i = 0
-        cam = cv2.VideoCapture(1)
-        cv2.namedWindow("test")
-        p = Path("temp/")
-        p.mkdir(parents=True, exist_ok=True)
 
-
-        print("Begin charuco calibration")
-        while i < self._img_count:
-
-            ret, frame = cam.read()
-
-            if not ret:
-                print("failed to grab frame")
-                break
-            cv2.imshow("test", frame)
-
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord("p"):
-                images.append(frame)
-                image_path = p / f"img_{i}.png"
-                cv2.imwrite(image_path, frame)
+        if load_images:
+            IMG_PATH = Path(__file__).parent.resolve() / "temp"
+            i = 0
+            while i < self._img_count:
+                try:
+                    new_img = cv2.imread(IMG_PATH / f"img_{i}.png")
+                    images.append(new_img)
+                except:
+                    if i == 0:
+                        raise Exception("No image files could be loaded.")
+                    logger.debug(f"Loaded all images. Last file: img_{i-1}.png")
                 i += 1
-                print(f"Picture taken: {i}/{self._img_count}")
-            elif key == ord("q"):
-                print("Exiting...")
-                break
+        else:
+            i = 0
+            cam = cv2.VideoCapture(1)
+            cv2.namedWindow("test")
+            p = Path("temp/")
+            p.mkdir(parents=True, exist_ok=True)
 
-        if i < self._img_count:
-            raise Exception("Calibration not successful")
+
+            print("Begin charuco calibration")
+            while i < self._img_count:
+
+                ret, frame = cam.read()
+
+                if not ret:
+                    print("failed to grab frame")
+                    break
+                cv2.imshow("test", frame)
+
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord("p"):
+                    images.append(frame)
+                    image_path = p / f"img_{i}.png"
+                    cv2.imwrite(image_path, frame)
+                    i += 1
+                    print(f"Picture taken: {i}/{self._img_count}")
+                elif key == ord("q"):
+                    print("Exiting...")
+                    break
+
+            if i < self._img_count:
+                raise Exception("Calibration not successful")
 
         camera_matrix, dist_coeff = self._calc_calibration(images)
         with open(CONFIG_PATH, "a") as outfile:
@@ -111,8 +126,8 @@ class MapCamera:
         with open(CONFIG_PATH) as f:
             calib_params = yaml.safe_load(f)["camera_calibration"]
             w, h = map(int, calib_params["size"])
-        return calib_params["camera_matrix"], calib_params["dist_coeff"], w, h
+        return np.array(calib_params["camera_matrix"], dtype=np.float64).reshape(3, 3), np.array(calib_params["dist_coeff"], dtype=np.float64).ravel(), w, h
 
 if __name__=="__main__":
     map_camera = MapCamera()
-    map_camera.calibrate_camera()
+    map_camera.calibrate_camera(load_images=True)
