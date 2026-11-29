@@ -2,13 +2,17 @@ import asyncio
 import sys
 
 import cv2
+from local_avoidance import LocalAvoider
+from path_following_pid import PIDController
+from pose_estimation import PoseEstimator
+from state_machine import StateMachine
 import visualizer
-from data_types import Command, Map, Path
+from data_types import Command, Map, Path, State
 from loguru import logger
 from map_handler import MapHandler
 from path_planning import PathPlanner
 from tdmclient import ClientAsync
-from utils_online import apply_command
+from utils_online import apply_command, read_sensor_data
 
 DEBUG = False
 CAMERA_INDEX = 1
@@ -89,6 +93,7 @@ async def main():
     path_planner = PathPlanner()
     map: Map | None = None
     path: Path | None = None
+    robot_state: State | None = None
 
     try:
         while True:
@@ -100,6 +105,7 @@ async def main():
             warped = None
             map_image = None
             particles_image = None
+            key = cv2.waitKey(1) & 0xFF
 
             if map is not None:
                 warped = map_handler.warp(undistort_frame)
@@ -115,11 +121,6 @@ async def main():
             )
             visualizer.show(image)
 
-            key = cv2.waitKey(1) & 0xFF
-
-            if key == ord("q"):
-                break
-
             if key == ord("m"):
                 # offline step: Map Generation, then Global Path Planning
                 map = map_handler.generate(
@@ -132,26 +133,31 @@ async def main():
                 if map is None:
                     logger.error("Map was not generated correctly. Press 'm' to retry.")
                     continue
-
-                # apply LED confirmation that map was generated
-                await apply_command(node, Command(0, 0, (16, 0, 0)))
                 logger.info("Map Generated.")
 
                 path, explored, op_count = path_planner.plan(
                     map=map, prune=PATH_PRUNE, lookahead_distance=PATH_LOOKAHEAD_DISTANCE
                 )
-                logger.info(f"Path={path}")
                 if path is None:
                     logger.error("Path was not generated correctly. Press 'm' to retry.")
                     continue
-
-                # apply LED confirmation that path as generated
-                await apply_command(node, Command(0, 0, (0, 16, 0)))
                 logger.info(f"Path Generated, Explored={len(explored)} cells, and Cost={op_count}. Path={path}")
 
             if key == ord("d"):
-                pass  # TODO: start path following
 
+                if map is None:
+                    
+                state_machine = StateMachine(
+                    map=map,
+                    map_handler=map_handler,
+                    path_planner=path_planner,
+                    pose_estimator=PoseEstimator(),
+                    path_follower=PIDController(),
+                    local_avoider=LocalAvoider()
+                )
+
+            if key == ord("q"):
+                break
             # 5. Let tdmclient process incoming messages (keeps node.v sensor values fresh)
             await client.sleep(0.01)
     finally:

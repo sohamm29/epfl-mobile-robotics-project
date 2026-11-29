@@ -26,9 +26,7 @@ class PoseEstimator:
 
     def __init__(
         self,
-        x_pos: float = 0.0,
-        y_pos: float = 0.0,
-        heading: float = 0.0,
+        init_state: State,
         seed: int | None = None,
     ) -> None:
         """
@@ -40,7 +38,7 @@ class PoseEstimator:
         self._n: int = self._pf["n_particles"]
         self._rng = np.random.default_rng(seed)
         self._lifted_steps: int = 0
-        self.reset(State(position=(x_pos, y_pos), heading=heading))
+        self.reset(init_state)
 
     @property
     def particles(self) -> np.ndarray:

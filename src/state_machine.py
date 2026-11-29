@@ -21,7 +21,7 @@ class StateMachine:
     def __init__(
         self,
         map: Map,
-        map_generator: MapHandler,
+        map_handler: MapHandler,
         path_planner: PathPlanner,
         pose_estimator: PoseEstimator,
         path_follower: PIDController,
@@ -34,7 +34,7 @@ class StateMachine:
         self._current_state: State = map.start_state
 
         self._map = map
-        self._map_generator: MapHandler = map_generator
+        self._map_handler: MapHandler = map_handler
         self._path_planner: PathPlanner = path_planner
         self._path_follower: PIDController = path_follower
         self._pose_estimator: PoseEstimator = pose_estimator
@@ -92,8 +92,7 @@ class StateMachine:
                     self._mode = Mode.ERROR
                     return COMMAND_ERROR
 
-                pruned_new_path = self._path_planner.LOS_pruning(map=self._map, path=path)
-                self._path_follower.setup(pruned_new_path)
+                self._path_follower.setup(path)
                 self._mode = Mode.PATH_FOLLOWING
                 logger.info("[MODE=RESTART] Updated Robot to Path Following")
                 return COMMAND_RESTART
