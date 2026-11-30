@@ -21,9 +21,9 @@ CAMERA_INDEX = 1
 MAP_TAG_IDS = [0, 1, 2, 3]
 ROBOT_TAG_ID = 4
 MAP_CELL_RESOLUTION = 2
-MAP_CELL_WIDTH = 85
-MAP_CELL_HEIGHT = 81
-MAP_DILATION_MARGIN = 2
+MAP_CELL_WIDTH = 75
+MAP_CELL_HEIGHT = 60
+MAP_DILATION_MARGIN = 4
 PATH_PRUNE = True
 PATH_LOOKAHEAD_DISTANCE = 7
 LOOP_SLEEP = 0.01  # s, extra yield per control step (camera read already takes ~33 ms)
@@ -54,7 +54,15 @@ async def setup_robot():
     """
     Setup robot with custom event and actuation datatype configuration.
     """
+
+    # our camera refreshes at 10hz, i.e. each 0.1s, if our entire loop is slower than this,
+    # then by the time we get the next frame it will be stored in buffer, which will introduce
+    # a apparent lag in our system, for this we change the client default sleep, which is originally 0.1s
+    # to 0.02 s to allow whole pipeline execution before new frame arrives.
+
     client = ClientAsync()
+    client.DEFAULT_SLEEP = 0.01
+
     node = await wait_for_available_node(client)
     await node.lock()
     await node.register_events([("actuate", 5)])  # register custom event
@@ -261,6 +269,7 @@ async def main():
                 path_follower.setup(path)
                 state_machine = StateMachine(
                     map=map,
+                    path=path,
                     map_handler=map_handler,
                     path_planner=path_planner,
                     pose_estimator=pose_estimator,
@@ -286,6 +295,7 @@ async def main():
             t0 = time.perf_counter()
             sensor_data = read_sensor_data(node=node, robot_pose_from_camera=camera_state, dt=dt)
             cmd = state_machine.step(sensor_data)
+            path = state_machine.get_path()
             t_sm = time.perf_counter() - t0
 
             t0 = time.perf_counter()

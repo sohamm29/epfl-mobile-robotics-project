@@ -9,7 +9,14 @@ class PathFollower:
     PID Controller used to follow the path.
     """
 
-    def __init__(self, lookahead_dist: float = 3.0, goal_tolerance: float = 2.0, heading_threshold: float = 2.0) -> None:
+    def __init__(
+        self,
+        lookahead_dist: float = 3.0,
+        goal_tolerance: float = 2.0,
+        heading_threshold: float = 2.0,
+        translational_speed: int = 150,
+        rotational_speed: int = 40,
+    ) -> None:
         """
         Instantiate Path Follower. Works in the control frame: positions (x, y) in cm (x east, y south),
         heading in degrees (0 = north, clockwise positive).
@@ -22,6 +29,8 @@ class PathFollower:
         self._lookahead_dist = lookahead_dist
         self._goal_tolerance = goal_tolerance
         self._heading_threshold = heading_threshold
+        self._translational_speed = translational_speed
+        self._rotational_speed = rotational_speed
         self._path: Path | None = None
         self._tgt_waypoint_idx: int = 0
 
@@ -79,9 +88,7 @@ class PathFollower:
             logger.error("Call setup() before iterating.")
             return None
 
-        base_speed = 100
-        turn_speed = 50
-        turn_multiplier = 50.0 / 180.0
+        turn_multiplier = self._rotational_speed / 180.0
 
         delta_pos, delta_heading = self._state_delta(current_state=current_state)
 
@@ -92,8 +99,8 @@ class PathFollower:
             return Command(), True
 
         if abs(delta_heading) > 5:
-            turn = int(turn_speed + abs(delta_heading) * turn_multiplier)
+            turn = int(self._rotational_speed + abs(delta_heading) * turn_multiplier)
             d = 1 if delta_heading >= 0 else -1
             return Command(motor_left_speed=d * turn, motor_right_speed=-d * turn), False
         else:
-            return Command(motor_left_speed=base_speed, motor_right_speed=base_speed), False
+            return Command(motor_left_speed=self._translational_speed, motor_right_speed=self._translational_speed), False

@@ -1,4 +1,4 @@
-from data_types import Command, Map, Mode, SensorData, State
+from data_types import Command, Map, Mode, Path, SensorData, State
 from local_avoidance import LocalAvoider
 from loguru import logger
 from map_handler import MapHandler
@@ -22,6 +22,7 @@ class StateMachine:
     def __init__(
         self,
         map: Map,
+        path: Path,
         map_handler: MapHandler,
         path_planner: PathPlanner,
         pose_estimator: PoseEstimator,
@@ -42,6 +43,7 @@ class StateMachine:
         self._lookahead_distance = lookahead_distance
 
         self._map = map
+        self._path = path
         self._map_handler: MapHandler = map_handler
         self._path_planner: PathPlanner = path_planner
         self._path_follower: PathFollower = path_follower
@@ -52,6 +54,12 @@ class StateMachine:
     def mode(self) -> Mode:
         """Current operating mode of the State Machine."""
         return self._mode
+
+    def get_path(self) -> Path:
+        """
+        Return the path that the robot is following, used when in Kidnapped state and a new Path generated.
+        """
+        return self._path
 
     def step(self, sensor_data: SensorData) -> Command:
         """
@@ -104,6 +112,7 @@ class StateMachine:
                     self._mode = Mode.ERROR
                     return COMMAND_ERROR
 
+                self._path = path
                 self._path_follower.setup(path)
                 self._mode = Mode.PATH_FOLLOWING
                 logger.debug("[MODE=RESTART] Updated Robot to Path Following")

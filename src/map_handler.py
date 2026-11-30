@@ -13,8 +13,10 @@ PX_PER_CELL = 20
 OBSTACLE_DETECTION_NOISE_THRESHOLD = 50
 DILATION_DECAY_RATE = 0.4
 OBSTACLE_WEIGHT = 10
-TREE_HSV_LOW = np.array([80, 230, 60])
-TREE_HSV_HIGH = np.array([100, 250, 85])
+
+# Note openCV scales are different, they go H: 0 - 180, S: 0 - 255, V: 0 - 255
+TREE_HSV_LOW = np.array([60, 120, 90])
+TREE_HSV_HIGH = np.array([85, 155, 105])
 FIRE_HSV_LOW = np.array([0, 40, 170])
 FIRE_HSV_HIGH = np.array([20, 80, 190])
 ROBOT_HSV_LOW = np.array([0, 0, 200])
