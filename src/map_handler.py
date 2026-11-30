@@ -13,10 +13,10 @@ PX_PER_CELL = 20
 OBSTACLE_DETECTION_NOISE_THRESHOLD = 50
 DILATION_DECAY_RATE = 0.4
 OBSTACLE_WEIGHT = 10
-TREE_HSV_LOW = np.array([90, 60, 50])
-TREE_HSV_HIGH = np.array([130, 100, 100])
-FIRE_HSV_LOW = np.array([0, 25, 60])
-FIRE_HSV_HIGH = np.array([50, 255, 255])
+TREE_HSV_LOW = np.array([80, 230, 60])
+TREE_HSV_HIGH = np.array([100, 250, 85])
+FIRE_HSV_LOW = np.array([0, 40, 170])
+FIRE_HSV_HIGH = np.array([20, 80, 190])
 ROBOT_HSV_LOW = np.array([0, 0, 200])
 ROBOT_HSV_HIGH = np.array([179, 55, 255])
 
@@ -305,14 +305,17 @@ class MapHandler:
         self,
         robot_tag_id: int,
         frame: np.ndarray,
+        warped: np.ndarray | None = None,
     ) -> State | None:
         """
         Locate the robot's ArUco tag in a new (undistorted) camera frame and return its State
         in the control frame: (x, y) cm from the map's inner top-left corner, heading in degrees (0 = north, clockwise).
         If the tag is not visible, falls back to white blob detection (heading=None).
         Returns None if the robot can't be found at all (e.g. camera covered).
+        Pass `warped` (= self.warp(frame)) if already computed, to avoid warping twice.
         """
-        warped = self.warp(frame)
+        if warped is None:
+            warped = self.warp(frame)
         if warped is None:
             logger.error("Map perspective transform is not initialized. Call generate() first.")
             return None

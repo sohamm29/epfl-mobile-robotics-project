@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import cv2
@@ -9,7 +10,7 @@ CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
 
 class MapCameraCalibrator:
-    def __init__(self, img_count: int = 15) -> None:
+    def __init__(self, img_count: int = 20) -> None:
         self._img_count = img_count
 
         self._ARUCO_DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50)
@@ -25,7 +26,7 @@ class MapCameraCalibrator:
         detector_params.markerBorderBits = 1
         self._detector = cv2.aruco.CharucoDetector(self._board, cv2.aruco.CharucoParameters(), detector_params)
 
-    def _calc_calibration(self, images: list) -> tuple[np.ndarray, np.ndarray]:
+    def _calc_calibration(self, images: list) -> tuple[np.ndarray, np.ndarray, tuple[int, int]]:
         """
         Using a list of captured images containing the Charuco board, compute the calibration of the camera to remove
         any distortion effects
@@ -39,7 +40,10 @@ class MapCameraCalibrator:
 
         for img in images:
             grey = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            image_size = grey.shape[::-1]
+            size = grey.shape[::-1]  # (w, h)
+            if image_size is not None and size != image_size:
+                raise RuntimeError(f"Calibration images have different sizes: {image_size} vs {size}")
+            image_size = size
             charuco_corners, charuco_ids, _, _ = self._detector.detectBoard(grey)
 
             if charuco_ids is not None and len(charuco_ids) >= 6:
@@ -51,8 +55,8 @@ class MapCameraCalibrator:
             raise RuntimeError("Take more photographs of the board.")
 
         error, camera_matrix, dist_coeffs, _, _ = cv2.calibrateCamera(all_obj_points, all_img_points, image_size, None, None)
-        print(f"reprojection error: {error:.4f} pixels")
-        return camera_matrix, dist_coeffs
+        print(f"reprojection error: {error:.4f} pixels, image size: {image_size[0]}x{image_size[1]}")
+        return camera_matrix, dist_coeffs, image_size
 
     def calibrate_camera(self, load_images: bool = False) -> None:
         """
@@ -103,16 +107,34 @@ class MapCameraCalibrator:
             if i < self._img_count:
                 raise Exception("Calibration not successful")
 
-        camera_matrix, dist_coeff = self._calc_calibration(images)
-        with open(CONFIG_PATH, "a") as outfile:
-            yaml.dump(
-                {"camera_calibration": {"camera_matrix": camera_matrix.tolist(), "dist_coeff": dist_coeff.tolist()}},
-                outfile,
-                default_flow_style=False,
-            )
+        camera_matrix, dist_coeff, image_size = self._calc_calibration(images)
+        self._save_calibration(camera_matrix, dist_coeff, image_size)
 
         print("Calibration was successful.")
         return None
+
+    def _save_calibration(self, camera_matrix: np.ndarray, dist_coeff: np.ndarray, image_size: tuple[int, int]) -> None:
+        """
+        Write the calibration (with the image size it was computed at) into config.yaml, replacing any previous
+        camera_calibration block so the matrix and its size can never come from different calibrations.
+        """
+        block = yaml.dump(
+            {
+                "camera_calibration": {
+                    "size": [int(image_size[0]), int(image_size[1])],
+                    "camera_matrix": camera_matrix.tolist(),
+                    "dist_coeff": dist_coeff.tolist(),
+                }
+            },
+            default_flow_style=False,
+            sort_keys=False,
+        )
+        text = CONFIG_PATH.read_text()
+        # drop the old top-level camera_calibration block (up to the next top-level key/comment or end of file)
+        text = re.sub(r"^camera_calibration:.*?(?=^\S|\Z)", "", text, flags=re.MULTILINE | re.DOTALL)
+        text = text.rstrip("\n")
+        sep = "\n" if text.splitlines()[-1].startswith("#") else "\n\n"  # keep a heading comment attached
+        CONFIG_PATH.write_text(text + sep + block)
 
     def load_calibration(self) -> list:
         with open(CONFIG_PATH) as f:
@@ -128,4 +150,4 @@ class MapCameraCalibrator:
 
 if __name__ == "__main__":
     map_camera = MapCameraCalibrator()
-    map_camera.calibrate_camera(load_images=True)
+    map_camera.calibrate_camera(load_images=False)

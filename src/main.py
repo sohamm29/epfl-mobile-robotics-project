@@ -21,8 +21,8 @@ CAMERA_INDEX = 1
 MAP_TAG_IDS = [0, 1, 2, 3]
 ROBOT_TAG_ID = 4
 MAP_CELL_RESOLUTION = 2
-MAP_CELL_WIDTH = 100
-MAP_CELL_HEIGHT = 60
+MAP_CELL_WIDTH = 85
+MAP_CELL_HEIGHT = 81
 MAP_DILATION_MARGIN = 2
 PATH_PRUNE = True
 PATH_LOOKAHEAD_DISTANCE = 7
@@ -117,6 +117,7 @@ async def visualise(
     robot_state: State | None = None,
     map: Map | None = None,
     path: Path | None = None,
+    warped_frame: np.ndarray | None = None,
 ) -> None:
     """
     View the diagram in a boxed display, rendering the map, camera feed and particle estimation.
@@ -128,7 +129,7 @@ async def visualise(
 
     image = visualizer.render(
         camera_frame=map_handler.annotate_tags(undistorted_frame),
-        warped_frame=map_handler.warp(undistorted_frame),
+        warped_frame=warped_frame,
         map_image=map_image,
         particles_image=None,
         status="m: map + plan | q: quit",
@@ -166,11 +167,17 @@ async def main():
 
             # undistort the map with the camera calibration matrix
             undistorted_frame = map_handler.undistort(frame)
+            # undistorted_frame = frame
+
+            # warp once per frame, reused for pose estimation and display
+            warped_frame = map_handler.warp(undistorted_frame)
 
             # camera pose of the robot
             camera_state: State | None = None
             if map is not None:
-                camera_state = map_handler.get_robot_state(robot_tag_id=ROBOT_TAG_ID, frame=undistorted_frame)
+                camera_state = map_handler.get_robot_state(
+                    robot_tag_id=ROBOT_TAG_ID, frame=undistorted_frame, warped=warped_frame
+                )
                 robot_state = camera_state
 
             # run the visualizer which renders camera frame
@@ -181,6 +188,7 @@ async def main():
                 path=path,
                 robot_state=robot_state,
                 undistorted_frame=undistorted_frame,
+                warped_frame=warped_frame,
             )
 
             # setup keystroke check

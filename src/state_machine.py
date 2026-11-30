@@ -65,17 +65,17 @@ class StateMachine:
 
         kidnapped = self._pose_estimator.is_kidnapped(self._current_state, sensor_data)
         if kidnapped:
-            logger.info("Robot is Kidnapped")
+            logger.debug("Robot is Kidnapped")
             self._mode = Mode.KIDNAPPED
         elif not kidnapped and self._mode == Mode.KIDNAPPED:
-            logger.info("Robot no longer Kidnapped, Reset to Path Planner.")
+            logger.debug("Robot no longer Kidnapped, Reset to Path Planner.")
             self._mode = Mode.RESTART
         elif self._mode in (Mode.PATH_FOLLOWING, Mode.LOCAL_AVOIDANCE):
             if self._local_avoider.should_activate(sensor_data):
-                logger.info("Robot is entering local avoidance")
+                logger.debug("Robot is entering local avoidance")
                 self._mode = Mode.LOCAL_AVOIDANCE
             elif self._mode == Mode.LOCAL_AVOIDANCE:
-                logger.info("Robot no longer avoiding, returning to Path Following")
+                logger.debug("Robot no longer avoiding, returning to Path Following")
                 self._mode = Mode.PATH_FOLLOWING
                 self._path_follower.reset(self._current_state)
 
@@ -86,7 +86,7 @@ class StateMachine:
             case Mode.RESTART:
                 cam = sensor_data.pose_from_camera
                 if cam is None or cam.heading is None:
-                    logger.info("[MODE=RESTART] No Camera Pose (with heading) Available.")
+                    logger.debug("[MODE=RESTART] No Camera Pose (with heading) Available.")
                     return COMMAND_KIDNAPPED
 
                 # robot was moved: re-initialise the particle cloud around the camera pose
@@ -95,7 +95,7 @@ class StateMachine:
                 start_cell = cm_to_cell_index(cam.position, self._map.cell_resolution, self._map.dimensions)
                 self._map.start_state = State(position=start_cell, heading=cam.heading)
 
-                logger.info("[MODE=RESTART] Regenerating Path..")
+                logger.debug("[MODE=RESTART] Regenerating Path..")
                 path, _, _ = self._path_planner.plan(
                     map=self._map, prune=self._prune, lookahead_distance=self._lookahead_distance
                 )
@@ -106,12 +106,12 @@ class StateMachine:
 
                 self._path_follower.setup(path)
                 self._mode = Mode.PATH_FOLLOWING
-                logger.info("[MODE=RESTART] Updated Robot to Path Following")
+                logger.debug("[MODE=RESTART] Updated Robot to Path Following")
                 return COMMAND_RESTART
 
             case Mode.LOCAL_AVOIDANCE:
                 cmd = self._local_avoider.avoid(self._current_state, sensor_data)
-                logger.info(f"[MODE=LOCAL_AVOIDANCE] Avoiding Local Obstacle, cmd={cmd}")
+                logger.debug(f"[MODE=LOCAL_AVOIDANCE] Avoiding Local Obstacle, cmd={cmd}")
                 return cmd
 
             case Mode.PATH_FOLLOWING:
@@ -119,10 +119,10 @@ class StateMachine:
                 if step:
                     cmd, goal_reached = step
                     if goal_reached:
-                        logger.info("[MODE=PATH_FOLLOWING] Goal Reached")
+                        logger.debug("[MODE=PATH_FOLLOWING] Goal Reached")
                         self._mode = Mode.GOAL_REACHED
                         return COMMAND_GOAL_REACHED
-                    logger.info(f"[MODE=PATH_FOLLOWING] Following Path, cmd={cmd}")
+                    logger.debug(f"[MODE=PATH_FOLLOWING] Following Path, cmd={cmd}")
                     return cmd
 
             case Mode.GOAL_REACHED:

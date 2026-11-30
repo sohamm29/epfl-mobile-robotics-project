@@ -38,15 +38,18 @@ def cell_to_cm(cell: Point, cell_resolution: float) -> Point:
     )
 
 
+# built once: constructing the detector on every call is wasted work in the frame loop
+_ARUCO_DETECTOR = cv2.aruco.ArucoDetector(
+    cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50), cv2.aruco.DetectorParameters()
+)
+
+
 def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> list[ArucoTag] | None:
     """
     Given a aruco tag_id, return information on the tag's state (position, heading).
     Useful to get information on Robot's actual position.
     """
-    aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50)
-    detector = cv2.aruco.ArucoDetector(aruco_dict, cv2.aruco.DetectorParameters())
-
-    tags, ids, _ = detector.detectMarkers(image)
+    tags, ids, _ = _ARUCO_DETECTOR.detectMarkers(image)
     if ids is None:
         return None
 

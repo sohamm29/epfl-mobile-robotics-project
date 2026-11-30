@@ -6,7 +6,7 @@ calibration:
 # Map settings for proper camera scaling
 map:
   ppcm: 5         # pixels per cm
-  size: [100, 60]   # Map dimensions in cm
+  size: [85, 81]   # Map dimensions in cm
 
 # Particle filter (pose_estimation.py)
 particle_filter:
@@ -28,20 +28,20 @@ kidnapping:
 
 # Accounting for lens distortion for more accurate data representations
 camera_calibration:
-  size: [640, 480]
+  size: [1280, 720]
   camera_matrix:
-  - - 365.0070346737571
+  - - 1475.6785095974315
     - 0.0
-    - 298.8535846307348
+    - 598.0197353007258
   - - 0.0
-    - 367.3914086244797
-    - 160.91665860492327
+    - 1499.123562764951
+    - 331.19572044702903
   - - 0.0
     - 0.0
     - 1.0
   dist_coeff:
-  - - -0.17963112600260475
-    - 0.19210392392675696
-    - 0.005807373672502051
-    - -0.002352647821991348
-    - -0.08402562456301221
+  - - 1.2746203568511476
+    - -10.695454856753779
+    - -0.008053255419122078
+    - -0.02406341266102121
+    - 33.025366758892744
