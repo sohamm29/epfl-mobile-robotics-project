@@ -1,10 +1,11 @@
 import asyncio
 import sys
+import time
 
 import cv2
 import numpy as np
 import visualizer
-from data_types import Command, Map, Path, State
+from data_types import Command, Map, Mode, Path, State
 from local_avoidance import LocalAvoider
 from loguru import logger
 from map_handler import MapHandler
@@ -13,7 +14,7 @@ from path_planning import PathPlanner
 from pose_estimation import PoseEstimator
 from state_machine import StateMachine
 from tdmclient import ClientAsync
-from utils import apply_command
+from utils import apply_command, read_sensor_data
 
 DEBUG = False
 CAMERA_INDEX = 1
@@ -25,6 +26,8 @@ MAP_CELL_HEIGHT = 60
 MAP_DILATION_MARGIN = 2
 PATH_PRUNE = True
 PATH_LOOKAHEAD_DISTANCE = 7
+LOOP_SLEEP = 0.01  # s, extra yield per control step (camera read already takes ~33 ms)
+MAX_DT = 0.3  # s, clamp on measured dt fed to odometry
 
 
 async def setup_logger():
@@ -152,6 +155,7 @@ async def main():
     path: Path | None = None
     robot_state: State | None = None
     undistorted_frame: np.ndarray | None = None
+    last_step_time: float | None = None
 
     try:
         while True:
@@ -163,7 +167,13 @@ async def main():
             # undistort the map with the camera calibration matrix
             undistorted_frame = map_handler.undistort(frame)
 
-            # run the visualizer which renders camera fram
+            # camera pose of the robot
+            camera_state: State | None = None
+            if map is not None:
+                camera_state = map_handler.get_robot_state(robot_tag_id=ROBOT_TAG_ID, frame=undistorted_frame)
+                robot_state = camera_state
+
+            # run the visualizer which renders camera frame
             await visualise(
                 map_handler=map_handler,
                 path_planner=path_planner,
@@ -176,19 +186,42 @@ async def main():
             # setup keystroke check
             key = cv2.waitKey(1) & 0xFF
 
+            # when 'q' pressed quit the loop
+            if key == ord("q"):
+                break
+
             # when 'm' is pressed run the offline map generation and path planning loop
             if key == ord("m"):
-                await offline_loop(map_handler=map_handler, undistorted_frame=undistorted_frame, path_planner=path_planner)
+                result = await offline_loop(
+                    map_handler=map_handler, undistorted_frame=undistorted_frame, path_planner=path_planner
+                )
+                if result is None:
+                    logger.warning("Map generation / path planning failed, press 'm' to retry.")
+                else:
+                    map, path = result
+                    # (re)build the online pipeline on the next iteration with the new map/path
+                    state_machine = None
+                    pose_estimator = None
+                    last_step_time = None
+                continue
 
-            # here we run the online loop, assuming we have both map and path
-            if map is not None and path is not None:
-                # get state of robot and setup pose estimator
-                robot_state = map_handler.get_robot_state(robot_tag_id=ROBOT_TAG_ID, frame=undistorted_frame)
-                if not robot_state:
-                    raise Exception("Unable to get Robot's Pose.")
-                pose_estimator = PoseEstimator(init_state=robot_state)
+            # online loop: needs both map and path
+            if map is None or path is None:
+                await client.sleep(0)  # still let tdmclient process incoming messages
+                continue
 
-                # if state machine not created yet, create it
+            # blob fallback gives no heading: the filter can't use it, treat it as "no camera"
+            if camera_state is not None and camera_state.heading is None:
+                camera_state = None
+
+            # lazily create pose estimator + state machine once we have a full camera pose
+            if state_machine is None:
+                if camera_state is None:
+                    logger.warning("Waiting for robot ArUco tag to initialise the pose estimator...")
+                    await client.sleep(0)
+                    continue
+                pose_estimator = PoseEstimator(init_state=camera_state)
+                path_follower.setup(path)
                 state_machine = StateMachine(
                     map=map,
                     map_handler=map_handler,
@@ -196,14 +229,29 @@ async def main():
                     pose_estimator=pose_estimator,
                     path_follower=path_follower,
                     local_avoider=local_avoider,
+                    prune=PATH_PRUNE,
+                    lookahead_distance=PATH_LOOKAHEAD_DISTANCE,
                 )
+                last_step_time = time.perf_counter()
+                continue
 
-                # TODO: Add actual Sensor data aquisition using utils.py and step() in State Machine
-                _ = state_machine.mode()
+            if state_machine.mode in (Mode.GOAL_REACHED, Mode.ERROR):
+                await apply_command(node, Command(0, 0, (0, 0, 0)))
+                await client.sleep(0)
+                continue
 
-            # when 'q' pressed quit the loop
-            if key == ord("q"):
-                break
+            # dt = real elapsed time since the previous step (monotonic clock), clamped so a stall
+            # (e.g. slow frame, map regen) doesn't make odometry teleport the particles
+            now = time.perf_counter()
+            dt = min(now - last_step_time, MAX_DT)
+            last_step_time = now
+
+            sensor_data = read_sensor_data(node=node, robot_pose_from_camera=camera_state, dt=dt)
+            cmd = state_machine.step(sensor_data)
+            await apply_command(node=node, cmd=cmd)
+
+            # yield to tdmclient so node.v (prox, motor speeds) gets refreshed
+            await client.sleep(LOOP_SLEEP)
 
     finally:
         await apply_command(node, Command(0, 0, (0, 0, 0)))

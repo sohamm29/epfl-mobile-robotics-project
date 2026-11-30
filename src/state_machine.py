@@ -5,6 +5,7 @@ from map_handler import MapHandler
 from path_following import PathFollower
 from path_planning import PathPlanner
 from pose_estimation import PoseEstimator
+from utils import cm_to_cell_index
 
 COMMAND_STOP = Command(motor_left_speed=0, motor_right_speed=0, leds_top=(0, 0, 0))
 COMMAND_KIDNAPPED = Command(motor_left_speed=0, motor_right_speed=0, leds_top=(32, 0, 0))
@@ -26,12 +27,19 @@ class StateMachine:
         pose_estimator: PoseEstimator,
         path_follower: PathFollower,
         local_avoider: LocalAvoider,
+        prune: bool = True,
+        lookahead_distance: int = 5,
     ) -> None:
         """
         Instantiate instance of State Machine for Robot Operation.
+        The path follower must already be set up with the initial path.
+        prune / lookahead_distance are forwarded to the path planner when re-planning after a kidnapping.
         """
         self._mode: Mode = Mode.PATH_FOLLOWING
-        self._current_state: State = map.start_state
+        # control frame (x, y) cm; map.start_state is in grid cells, so start from the filter's estimate
+        self._current_state: State = pose_estimator.get_estimate()
+        self._prune = prune
+        self._lookahead_distance = lookahead_distance
 
         self._map = map
         self._map_handler: MapHandler = map_handler
@@ -69,24 +77,28 @@ class StateMachine:
             elif self._mode == Mode.LOCAL_AVOIDANCE:
                 logger.info("Robot no longer avoiding, returning to Path Following")
                 self._mode = Mode.PATH_FOLLOWING
-                self._path_follower.reset()
-            logger.info("Robot is Path Following.")
+                self._path_follower.reset(self._current_state)
 
         match self._mode:
             case Mode.KIDNAPPED:
                 return COMMAND_KIDNAPPED
 
             case Mode.RESTART:
-                if not sensor_data.pose_from_camera:
-                    logger.info("[MODE=RESTART] No Camera Input Available.")
+                cam = sensor_data.pose_from_camera
+                if cam is None or cam.heading is None:
+                    logger.info("[MODE=RESTART] No Camera Pose (with heading) Available.")
                     return COMMAND_KIDNAPPED
 
-                self._current_state = sensor_data.pose_from_camera
-                self._map.start_state = self._current_state
-                self._pose_estimator.sense(sensor_data)
+                # robot was moved: re-initialise the particle cloud around the camera pose
+                self._pose_estimator.reset(cam)
+                self._current_state = cam
+                start_cell = cm_to_cell_index(cam.position, self._map.cell_resolution, self._map.dimensions)
+                self._map.start_state = State(position=start_cell, heading=cam.heading)
 
                 logger.info("[MODE=RESTART] Regenerating Path..")
-                path, _, _ = self._path_planner.plan(map=self._map)
+                path, _, _ = self._path_planner.plan(
+                    map=self._map, prune=self._prune, lookahead_distance=self._lookahead_distance
+                )
                 if not path:
                     logger.error("[MODE=RESTART] Unable to generate Path.")
                     self._mode = Mode.ERROR

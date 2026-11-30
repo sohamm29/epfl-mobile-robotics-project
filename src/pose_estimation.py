@@ -20,6 +20,7 @@ class PoseEstimator:
     Particle filter estimating the robot pose [x (cm), y (cm), heading (deg)].
 
     Frame (same as the camera / map, see utils.get_aruco_tag):
+      - (x, y) in cm from the map's inner top-left corner (see MapHandler.get_robot_state)
       - x points right (east), y points DOWN (south), like image coordinates
       - heading in degrees, 0 = north (up), clockwise positive, range (-180, 180]
     """
@@ -119,10 +120,7 @@ class PoseEstimator:
         Any constant offset is fine (it cancels when the weights are normalised).
 
         Placeholder: independent Gaussian noise on position and heading (std from config.yaml).
-        To be replaced/refined by the camera model.
-
-        TODO: cam must be in this filter's frame (cm, x/y). MapGenerator.get_robot_state
-        currently returns grid cells (row, col), so a conversion is still needed.
+        To be replaced/refined by the camera model. cam is in this filter's frame (cm, x/y, heading deg).
         """
         dx = self._particles[:, 0] - cam.position[0]
         dy = self._particles[:, 1] - cam.position[1]
@@ -132,10 +130,11 @@ class PoseEstimator:
     def sense(self, data: SensorData) -> None:
         """
         Correction step (Bayes): new weight = old weight x likelihood of the camera pose, then resample if needed.
-        Does nothing when the camera is hidden (pose_from_camera is None): the cloud keeps spreading.
+        Does nothing when the camera is hidden (pose_from_camera is None) or has no heading (blob fallback):
+        the cloud keeps spreading.
         """
         cam = data.pose_from_camera
-        if cam is None:
+        if cam is None or cam.heading is None:
             return
 
         log_w = self._camera_log_likelihood(cam)

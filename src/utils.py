@@ -1,6 +1,41 @@
 import cv2
 import numpy as np
-from data_types import ArucoTag, Command, SensorData, State
+from data_types import ArucoTag, Command, Point, SensorData, State
+
+# Coordinate frames
+#  - Control frame (pose estimator, path follower, camera poses, path waypoints):
+#    (x, y) in cm from the map's inner top-left corner, x = east (right), y = south (down),
+#    heading in degrees, 0 = north, clockwise positive, range (-180, 180].
+#  - Grid frame (path planner, Map.start_state / Map.goal_state): padded cell indices (row, col).
+GRID_PADDING_CELLS = 1  # border of obstacle cells added around the grid by MapHandler
+
+
+def cm_to_cell(position: Point, cell_resolution: float) -> tuple[float, float]:
+    """
+    Control frame (x, y) cm -> continuous padded grid coordinates (row, col). floor() gives the cell index.
+    """
+    x, y = position
+    return y / cell_resolution + GRID_PADDING_CELLS, x / cell_resolution + GRID_PADDING_CELLS
+
+
+def cm_to_cell_index(position: Point, cell_resolution: float, dimensions: tuple[int, int]) -> tuple[int, int]:
+    """
+    Control frame (x, y) cm -> padded grid cell index (row, col), clipped to the grid.
+    """
+    row, col = cm_to_cell(position, cell_resolution)
+    rows, cols = dimensions
+    return int(np.clip(np.floor(row), 0, rows - 1)), int(np.clip(np.floor(col), 0, cols - 1))
+
+
+def cell_to_cm(cell: Point, cell_resolution: float) -> Point:
+    """
+    Padded grid cell index (row, col) -> control frame (x, y) cm of the cell centre.
+    """
+    row, col = cell
+    return (
+        (col - GRID_PADDING_CELLS + 0.5) * cell_resolution,
+        (row - GRID_PADDING_CELLS + 0.5) * cell_resolution,
+    )
 
 
 def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> list[ArucoTag] | None:

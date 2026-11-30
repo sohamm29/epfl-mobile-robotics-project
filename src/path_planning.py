@@ -6,7 +6,7 @@ import numpy as np
 from data_types import Map, Path, Point, State
 from loguru import logger
 from map_handler import OBSTACLE_WEIGHT
-from utils import angle_diff
+from utils import angle_diff, cell_to_cm, cm_to_cell
 from visualizer import EXPLORED_COLOR, PATH_COLOR, grid_to_image, to_px
 
 TURNING_WEIGHT = 5.0 / 180.0
@@ -46,9 +46,9 @@ class PathPlanner:
             cv2.rectangle(image, (x, y), (x + px_per_cell - 1, y + px_per_cell - 1), EXPLORED_COLOR, -1)
 
         if path is not None and path.waypoints:
-            # waypoints are in cm (row, col order) -> divide by cell resolution to get cells
+            # waypoints are in the control frame (x, y) cm -> convert to continuous padded cells
             res = map.cell_resolution
-            pts = np.array([to_px(r / res, c / res, px_per_cell) for r, c in path.waypoints], dtype=np.int32)
+            pts = np.array([to_px(*cm_to_cell(wp, res), px_per_cell) for wp in path.waypoints], dtype=np.int32)
             cv2.polylines(image, [pts], isClosed=False, color=PATH_COLOR, thickness=2)
             for p in pts:
                 cv2.circle(image, (int(p[0]), int(p[1])), 3, PATH_COLOR, -1)
@@ -145,7 +145,7 @@ class PathPlanner:
 
             ideal_path = Path(waypoints=solution, cost=g_costs[G.position])
 
-            # Both branches return waypoints in cm (row, col order)
+            # Both branches return waypoints in the control frame, (x, y) cm
             if prune:
                 ideal_path = self._line_of_sight_pruning(map, ideal_path, lookahead_distance, max_cost)
             else:
@@ -237,8 +237,7 @@ class PathPlanner:
 
     def _convert_path_from_cells_to_points(self, path: Path, grid_map: Map) -> Path:
         """
-        Path is currently operated as grid cell positions; converts it to absolute (x, y) coordinates.
+        Path is currently operated as padded grid cells (row, col); converts it to control frame (x, y) cm (cell centres).
         """
-        res = grid_map.cell_resolution
-        path.waypoints = [((x + 0.5) * res, (y + 0.5) * res) for x, y in path.waypoints]
+        path.waypoints = [cell_to_cm(cell, grid_map.cell_resolution) for cell in path.waypoints]
         return path

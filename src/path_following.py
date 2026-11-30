@@ -9,13 +9,21 @@ class PathFollower:
     PID Controller used to follow the path.
     """
 
-    def __init__(self, lookahead_dist: int = 3, heading_threshold: int = 2) -> None:
+    def __init__(self, lookahead_dist: float = 3.0, goal_tolerance: float = 2.0, heading_threshold: float = 2.0) -> None:
         """
-        Instantiate Path Follower.
+        Instantiate Path Follower. Works in the control frame: positions (x, y) in cm (x east, y south),
+        heading in degrees (0 = north, clockwise positive).
+
+        Args:
+         - lookahead_dist (cm): switch to the next waypoint once closer than this.
+         - goal_tolerance (cm): goal is reached once closer than this to the last waypoint.
+         - heading_threshold (deg): heading errors below this are treated as 0.
         """
         self._lookahead_dist = lookahead_dist
+        self._goal_tolerance = goal_tolerance
+        self._heading_threshold = heading_threshold
+        self._path: Path | None = None
         self._tgt_waypoint_idx: int = 0
-        self._heading_threshold: int = heading_threshold
 
     def setup(
         self,
@@ -25,27 +33,37 @@ class PathFollower:
         Set the path and gains, not in init in case reset is required, and to reuse same class object.
         """
         self._path = path
-        if len(path.waypoints) > 1:
-            self._tgt_waypoint_idx = 1
+        self._tgt_waypoint_idx = 1 if len(path.waypoints) > 1 else 0
 
-    def reset(self) -> None:
+    def reset(self, current_state: State | None = None) -> None:
         """
-        Restore param to new values and defaults, useful in cases where Path Following has to be paused.
+        Resume path following after a pause (e.g. local avoidance). The path is kept; if the current state is given,
+        the target jumps to the closest waypoint at or after the current target, so the robot doesn't drive back
+        to a waypoint it already passed while avoiding.
         """
-        raise NotImplementedError("TBD")
+        if self._path is None or not self._path.waypoints or current_state is None:
+            return
+
+        x, y = current_state.position
+        remaining = self._path.waypoints[self._tgt_waypoint_idx :]
+        dists = [np.hypot(wx - x, wy - y) for wx, wy in remaining]
+        self._tgt_waypoint_idx += int(np.argmin(dists))
+        logger.debug(f"Path follower reset, target waypoint idx={self._tgt_waypoint_idx}")
 
     def _state_delta(self, current_state: State) -> tuple[float, float]:
         """
         Calculate difference between current state and target position. Returns Euclidean distance and heading difference.
         """
         target_pos = self._path.waypoints[self._tgt_waypoint_idx]
-        target_heading = np.atan2((target_pos[0] - current_state.position[0]), (target_pos[1] - current_state.position[1])) * (
-            180.0 / np.pi
-        )
+        dx = target_pos[0] - current_state.position[0]  # east
+        dy = target_pos[1] - current_state.position[1]  # south (y down)
+
+        # 0 deg = north (-y), 90 deg = east (+x), clockwise positive
+        target_heading = float(np.degrees(np.arctan2(dx, -dy)))
 
         logger.debug(f"Current State={current_state} Target Pos={target_pos}, Target Heading={target_heading}")
 
-        delta_pos = np.sqrt((target_pos[0] - current_state.position[0]) ** 2 + (target_pos[1] - current_state.position[1]) ** 2)
+        delta_pos = float(np.hypot(dx, dy))
         delta_heading = angle_diff(current_state.heading, target_heading)
         if np.abs(delta_heading) < self._heading_threshold:
             delta_heading = 0
@@ -58,7 +76,7 @@ class PathFollower:
         Generate new commands given the current_state, calculates target state and returns the command and True if goal reached.
         """
         if not self._path:
-            logger.error("Call set_path() before iterating.")
+            logger.error("Call setup() before iterating.")
             return None
 
         base_speed = 100
@@ -70,7 +88,7 @@ class PathFollower:
         if delta_pos <= self._lookahead_dist and self._tgt_waypoint_idx < len(self._path.waypoints) - 1:
             self._tgt_waypoint_idx += 1
             return self.next(current_state=current_state, dt=dt)
-        elif delta_pos < 1 and self._tgt_waypoint_idx == len(self._path.waypoints) - 1:
+        elif delta_pos < self._goal_tolerance and self._tgt_waypoint_idx == len(self._path.waypoints) - 1:
             return Command(), True
 
         if abs(delta_heading) > 5:

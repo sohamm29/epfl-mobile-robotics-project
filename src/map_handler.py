@@ -5,7 +5,7 @@ import numpy as np
 from data_types import Map, Point, State
 from loguru import logger
 from map_camera_calibrator import MapCameraCalibrator
-from utils import get_aruco_tag
+from utils import GRID_PADDING_CELLS, cm_to_cell, cm_to_cell_index, get_aruco_tag
 from visualizer import GOAL_COLOR, ROBOT_COLOR, START_COLOR, draw_pose, grid_to_image, to_px
 
 SPACEBAR_KEY_VAL = 32
@@ -112,10 +112,10 @@ class MapHandler:
         image: np.ndarray,
         lower: np.ndarray,
         upper: np.ndarray,
-    ) -> Point:
+    ) -> Point | None:
         """
         Locate the center of the largest color blob within the HSV range
-        [lower, upper] and return its corresponding (row, col) grid cell.
+        [lower, upper] and return its (x, y) pixel centroid in the warped image, or None if not found.
 
         Args:
          - image (np.ndarray): Warped BGR map image.
@@ -132,20 +132,24 @@ class MapHandler:
         # Chain approx so we can only keep a few points within straight segments
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if not contours:
-            return (0, 0)
+            return None
 
         # Pick the largest blob by area and compute its image moments
         # (weighted sum of particle values to find mass center)
         largest_blob = max(contours, key=cv2.contourArea)
         m = cv2.moments(largest_blob)
         if m["m00"] == 0:
-            return (0, 0)
+            return None
 
-        # Centroid in pixels: cx = m10 / m00, cy = m01 / m00, and convert to grid coord
-        rows, cols = self._map.dimensions
-        row = int(np.clip((m["m01"] / m["m00"]) // PX_PER_CELL, 0, rows - 1))
-        col = int(np.clip((m["m10"] / m["m00"]) // PX_PER_CELL, 0, cols - 1))
-        return (row, col)
+        # Centroid in pixels: cx = m10 / m00, cy = m01 / m00
+        return (m["m10"] / m["m00"], m["m01"] / m["m00"])
+
+    def _px_to_cm(self, px: Point) -> Point:
+        """
+        Warped-image pixel (x, y) -> control frame (x, y) cm. The warped image has PX_PER_CELL pixels per cell.
+        """
+        cm_per_px = self._map.cell_resolution / PX_PER_CELL
+        return (px[0] * cm_per_px, px[1] * cm_per_px)
 
     def _detect_obstacles(
         self,
@@ -200,68 +204,77 @@ class MapHandler:
                 f"Decay Factor = {DILATION_DECAY_RATE}"
             )
 
-    def _detect_fire(self, image: np.ndarray) -> None:
+    def _detect_fire(self, image: np.ndarray) -> bool:
         """
-        Detect fire position within Map.
+        Detect fire position within Map, stored as goal in padded grid cells (row, col).
         Fire in HSV: red-orange Hue (0-15), high Saturation (160-255), Value (150-255).
+        Returns False if the fire could not be found.
         """
         image_warped = self.warp(image)
         if image_warped is None:
             logger.error("Unable to warp Image.")
-            return
+            return False
 
-        pos = self._find_blob_center(image_warped, FIRE_HSV_LOW, FIRE_HSV_HIGH)
-        self._map.goal_state = State(position=pos, heading=None)
-        logger.info(f"Found Goal State= {pos}")
+        px = self._find_blob_center(image_warped, FIRE_HSV_LOW, FIRE_HSV_HIGH)
+        if px is None:
+            logger.error("Unable to detect Fire (goal).")
+            return False
 
-    def _detect_start(self, robot_tag_id: int, frame: np.ndarray) -> None:
+        cell = cm_to_cell_index(self._px_to_cm(px), self._map.cell_resolution, self._map.dimensions)
+        self._map.goal_state = State(position=cell, heading=None)
+        logger.info(f"Found Goal State= {self._map.goal_state}")
+        return True
+
+    def _detect_start(self, robot_tag_id: int, frame: np.ndarray) -> bool:
         """
-        Detect robot start position within Map.
+        Detect robot start position within Map, stored in padded grid cells (row, col).
         Falls back to white blob detection, calls public get_robot_state() during generate().
+        Returns False if the robot could not be found.
         """
         robot_state = self.get_robot_state(robot_tag_id=robot_tag_id, frame=frame)
-        if not robot_state:
-            logger.error("Unable to detect Roobt State.")
-            return
-        self._map.start_state = robot_state
-        logger.info(f"Found Start State= {robot_state}")
+        if robot_state is None:
+            logger.error("Unable to detect Robot State.")
+            return False
+
+        cell = cm_to_cell_index(robot_state.position, self._map.cell_resolution, self._map.dimensions)
+        self._map.start_state = State(position=cell, heading=robot_state.heading)
+        logger.info(f"Found Start State= {self._map.start_state} (robot at {robot_state} cm)")
+        return True
 
     def _post_process_grid(self) -> None:
         """
         Add a boundary around Grid and update dimensions to match this change.
+        Must run before start / goal detection, which work in padded cell coordinates.
         """
         if self._map.grid is None:
             return
 
-        # Pad 1 cell on all 4 sides with cost 1
-        self._map.grid = np.pad(self._map.grid, pad_width=1, mode="constant", constant_values=OBSTACLE_WEIGHT)
+        # Pad on all 4 sides with obstacle cost
+        pad = GRID_PADDING_CELLS
+        self._map.grid = np.pad(self._map.grid, pad_width=pad, mode="constant", constant_values=OBSTACLE_WEIGHT)
         self._map.dimensions = self._map.grid.shape
-
-        # Shift start, goal, and dilation mask by +1 to match padded coordinates
-        sr, sc = self._map.start_state.position
-        gr, gc = self._map.goal_state.position
-
-        self._map.start_state = State(position=(sr + 1, sc + 1), heading=self._map.start_state.heading)
-        self._map.goal_state = State(position=(gr + 1, gc + 1), heading=self._map.goal_state.heading)
 
         if self._dilation_mask is not None:
             # update dilation to match padding added to map
-            self._dilation_mask = np.pad(self._dilation_mask, pad_width=1, mode="constant", constant_values=0)
+            self._dilation_mask = np.pad(self._dilation_mask, pad_width=pad, mode="constant", constant_values=0)
 
     def display(self, robot_state: State | None = None, px_per_cell: int = 10) -> np.ndarray | None:
         """
         Return a BGR image of the occupancy grid (obstacles black, dilation grey),
-        with start (blue), goal (red) and, if given, the robot pose (orange).
+        with start (blue), goal (red) and, if given, the robot pose (orange, control frame in cm).
         Returns None if no map has been generated yet.
         """
         if self._map.grid is None:
             return None
 
         image = grid_to_image(self._map.grid, px_per_cell, OBSTACLE_WEIGHT)
-        cv2.circle(image, to_px(*self._map.start_state.position, px_per_cell), 6, START_COLOR, -1)
-        cv2.circle(image, to_px(*self._map.goal_state.position, px_per_cell), 6, GOAL_COLOR, -1)
+        sr, sc = self._map.start_state.position
+        gr, gc = self._map.goal_state.position
+        cv2.circle(image, to_px(sr + 0.5, sc + 0.5, px_per_cell), 6, START_COLOR, -1)  # cell centres
+        cv2.circle(image, to_px(gr + 0.5, gc + 0.5, px_per_cell), 6, GOAL_COLOR, -1)
         if robot_state is not None:
-            draw_pose(image, to_px(*robot_state.position, px_per_cell), robot_state.heading, ROBOT_COLOR)
+            row, col = cm_to_cell(robot_state.position, self._map.cell_resolution)
+            draw_pose(image, to_px(row, col, px_per_cell), robot_state.heading, ROBOT_COLOR)
         return image
 
     def annotate_tags(self, frame: np.ndarray) -> np.ndarray:
@@ -294,9 +307,10 @@ class MapHandler:
         frame: np.ndarray,
     ) -> State | None:
         """
-        Continuously locate the robot's ArUco tag from a new camera frame (or image_path)
-        and return its State in padded grid coordinates (row, col) and heading (degrees).
-        Returns None if the camera is covered or the tag is not visible.
+        Locate the robot's ArUco tag in a new (undistorted) camera frame and return its State
+        in the control frame: (x, y) cm from the map's inner top-left corner, heading in degrees (0 = north, clockwise).
+        If the tag is not visible, falls back to white blob detection (heading=None).
+        Returns None if the robot can't be found at all (e.g. camera covered).
         """
         warped = self.warp(frame)
         if warped is None:
@@ -306,18 +320,14 @@ class MapHandler:
         robot_tags = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
 
         if not robot_tags:
-            pos = self._find_blob_center(frame, ROBOT_HSV_LOW, ROBOT_HSV_HIGH)
-            logger.warning("No Robot Tag found. Resorting to White Blob Filtering")
-            return State(position=pos, heading=None)
+            px = self._find_blob_center(warped, ROBOT_HSV_LOW, ROBOT_HSV_HIGH)
+            if px is None:
+                logger.debug("No Robot Tag or white blob found.")
+                return None
+            logger.debug("No Robot Tag found. Resorting to White Blob Filtering")
+            return State(position=self._px_to_cm(px), heading=None)
 
-        px_x, px_y = robot_tags[0].state.position
-        rows, cols = self._map.dimensions
-        row = int(np.clip(px_y // PX_PER_CELL, 0, rows - 1))
-        col = int(np.clip(px_x // PX_PER_CELL, 0, cols - 1))
-        # Convert warped pixel coordinates to padded grid coordinates
-        row = px_y / PX_PER_CELL
-        col = px_x / PX_PER_CELL
-        return State(position=(row, col), heading=robot_tags[0].state.heading)
+        return State(position=self._px_to_cm(robot_tags[0].state.position), heading=robot_tags[0].state.heading)
 
     def generate(
         self,
@@ -361,8 +371,9 @@ class MapHandler:
             dilation_margin=dilation_margin,
         )
 
-        self._detect_fire(frame)
-        self._detect_start(self._robot_tag_id, frame)
+        # pad first: start / goal are stored in padded cell coordinates
         self._post_process_grid()
+        if not self._detect_fire(frame) or not self._detect_start(self._robot_tag_id, frame):
+            return None
 
         return self._map
