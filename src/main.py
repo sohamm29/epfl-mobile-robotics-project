@@ -23,7 +23,7 @@ ROBOT_TAG_ID = 4
 MAP_CELL_RESOLUTION = 2
 MAP_CELL_WIDTH = 75
 MAP_CELL_HEIGHT = 60
-MAP_DILATION_MARGIN = 4
+MAP_DILATION_MARGIN = 6
 PATH_PRUNE = True
 PATH_LOOKAHEAD_DISTANCE = 7
 LOOP_SLEEP = 0.01  # s, extra yield per control step (camera read already takes ~33 ms)
@@ -122,6 +122,7 @@ async def visualise(
     map_handler: MapHandler,
     path_planner: PathPlanner,
     undistorted_frame: np.ndarray,
+    pose_estimator: PoseEstimator | None = None,
     robot_state: State | None = None,
     map: Map | None = None,
     path: Path | None = None,
@@ -139,7 +140,7 @@ async def visualise(
         camera_frame=map_handler.annotate_tags(undistorted_frame),
         warped_frame=warped_frame,
         map_image=map_image,
-        particles_image=None,
+        particles_image=pose_estimator.display() if pose_estimator is not None else None,
         status="m: map + plan | q: quit",
     )
     visualizer.show(image)
@@ -204,6 +205,7 @@ async def main():
             await visualise(
                 map_handler=map_handler,
                 path_planner=path_planner,
+                pose_estimator=pose_estimator,
                 map=map,
                 path=path,
                 robot_state=robot_state,

@@ -9,6 +9,11 @@ from visualizer import ESTIMATE_COLOR, GRIDLINE_COLOR, PARTICLE_COLOR, draw_pose
 
 CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
+PPCM = 10
+MAP_CELL_WIDTH = 75
+MAP_CELL_HEIGHT = 60
+GRIDLINE_CM = 10
+
 
 def wrap_angle(a: np.ndarray) -> np.ndarray:
     """Wrap angles in degrees to (-180, 180]."""
@@ -174,7 +179,13 @@ class PoseEstimator:
         heading = np.degrees(np.arctan2(self._weights @ np.sin(h), self._weights @ np.cos(h)))
         return State(position=(float(x), float(y)), heading=float(heading))
 
-    def display(self, width_cm: float, height_cm: float, px_per_cm: int = 5, gridline_cm: int = 10) -> np.ndarray:
+    def display(
+        self,
+        width_cm: float = MAP_CELL_WIDTH,
+        height_cm: float = MAP_CELL_HEIGHT,
+        px_per_cm: int = PPCM,
+        gridline_cm: int = GRIDLINE_CM,
+    ) -> np.ndarray:
         """
         Return a BGR image of the particle cloud (magenta) and the estimate (red pose),
         on its own white canvas of width_cm x height_cm, with grey lines every gridline_cm.
