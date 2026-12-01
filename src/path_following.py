@@ -1,10 +1,43 @@
 import numpy as np
 from config import CONFIG, PathFollowingConfig
-from data_types import Command, Path, State
+from data_types import Command, Path, State, Point
 from loguru import logger
 from utils import angle_diff
 
+class Path_Ray:
+    def __init__(self, from_pos: Point, to_pos: Point, lookahead_dist: int) -> None:
+        """
+        Instantiate a path ray from one point to another, including the lookahead ray placed a set lookahead distance before the end
+        point.
+        """
+        self.o = np.array(from_pos)
+        self.v = np.linalg.norm(np.array([to_pos[0] - from_pos[0], to_pos[1] - from_pos[1]]))
 
+        self._lookahead_dist = lookahead_dist
+        self.lookahead_o = np.array(to_pos) - lookahead_dist*self.v
+        self.lookahead_v = np.array(-self.v[1], self.v[0])
+
+        self._state_sign = self._dot_sign(from_pos)
+
+    def _dot_sign(self, ref_pos: Point) -> int:
+        """
+        Given a reference point, find the sign of the dot product between the lookahead vector and the vector from the reference point to
+        the lookahead point. Returns 1 if positive, -1 if negative, and 0 if dot product is 0.
+        """
+        ref_vector = np.array([self.lookahead_o[0] - ref_pos[0], self.lookahead_o[1] - ref_pos[1]])
+        dot = np.dot(ref_vector, self.lookahead_v)
+        if dot > 0:
+            dot = 1
+        elif dot < 0:
+            dot = -1
+        return dot
+
+    def crossed_line(self, ref_pos: Point) -> bool:
+        """
+        Determine if the reference point has passed the lookahead line.
+        """
+        return self._dot_sign(ref_pos) != self._state_sign
+    
 class PathFollower:
     """
     PID Controller used to follow the path.
@@ -27,15 +60,17 @@ class PathFollower:
         self._path: Path | None = None
         self._tgt_waypoint_idx: int = 0
 
-    def setup(
-        self,
-        path: Path,
-    ) -> None:
+    def setup(self, path: Path) -> None:
         """
         Set the path and gains, not in init in case reset is required, and to reuse same class object.
         """
         self._path = path
-        self._tgt_waypoint_idx = 1 if len(path.waypoints) > 1 else 0
+        if len(path.waypoints) > 1:
+            self._tgt_waypoint_idx = 1
+            self._tgt_path_ray = Path_Ray(self._path.waypoints[0], self._path.waypoints[1], self._lookahead_dist)
+        else:
+            self._tgt_waypoint_idx = 0
+            self._tgt_path_ray = None
 
     def reset(self, current_state: State | None = None) -> None:
         """
@@ -52,6 +87,27 @@ class PathFollower:
         self._tgt_waypoint_idx += int(np.argmin(dists))
         logger.debug(f"Path follower reset, target waypoint idx={self._tgt_waypoint_idx}")
 
+    def _update_lookahead(self, current_state: State) -> bool:
+        """
+        Switch to the next lookahead point in the series. Returns True if the goal is reached in this update phase.
+        """
+        self._tgt_waypoint_idx += 1
+        if self._tgt_waypoint_idx >= len(self._path.waypoints) - 1:
+            return True
+
+        i = self._tgt_waypoint_idx
+        self._tgt_path_ray = Path_Ray(self._path.waypoints[i], self._path.waypoints[i+1], self._lookahead_dist)
+
+        # Keep iterating through lookahead points that have already been crossed (in case more than one point has been passed in one go)
+        while self._tgt_path_ray.crossed_line(current_state.position):
+            if self._tgt_waypoint_idx >= len(self._path.waypoints) - 1:
+                return True
+            i += 1
+            self._tgt_path_ray = Path_Ray(self._path.waypoints[i], self._path.waypoints[i+1], self._lookahead_dist)
+        self._tgt_waypoint_idx = i
+
+        return False
+        
     def _state_delta(self, current_state: State) -> tuple[float, float]:
         """
         Calculate difference between current state and target position. Returns Euclidean distance and heading difference.
@@ -85,11 +141,20 @@ class PathFollower:
 
         delta_pos, delta_heading = self._state_delta(current_state=current_state)
 
-        if delta_pos <= self._lookahead_dist and self._tgt_waypoint_idx < len(self._path.waypoints) - 1:
-            self._tgt_waypoint_idx += 1
-            return self.next(current_state=current_state, dt=dt)
-        elif delta_pos < self._goal_tolerance and self._tgt_waypoint_idx == len(self._path.waypoints) - 1:
-            return Command(), True
+        # TODO: Remove commenting below if new implementation functions
+        # if delta_pos <= self._lookahead_dist and self._tgt_waypoint_idx < len(self._path.waypoints) - 1:
+        #     self._tgt_waypoint_idx += 1
+        #     return self.next(current_state=current_state, dt=dt)
+        # elif delta_pos < self._goal_tolerance and self._tgt_waypoint_idx == len(self._path.waypoints) - 1:
+        #     return Command(), True
+        if self._tgt_path_ray.crossed_line(current_state.position):
+            goal_reached = self._update_lookahead(current_state=current_state)
+            if goal_reached:
+                # If the lookahead point is just the goal, we cannot skip ahead to the point after and must continue tracking to it
+                # even after passing the lookahead ray. This means not doing anything special in this section.
+                pass
+            else:
+                self.next(current_state=current_state, dt=dt)
 
         if abs(delta_heading) > self._cfg.turn_threshold:
             turn = int(self._rotational_speed + abs(delta_heading) * turn_multiplier)
