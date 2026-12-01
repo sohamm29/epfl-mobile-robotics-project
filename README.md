@@ -32,7 +32,7 @@ Using the Thymio Robot within Aseba Studio, and simulating an environment wherei
 
 ## Setup
 
-Install dependencies and set up the virtual environment using [uv](https://docs.astral.sh/uv/):
+Install / Update dependencies and set up the virtual environment using [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv sync
@@ -47,9 +47,20 @@ uv run pre-commit run -a
 > [!NOTE]
 > The first time you run `pre-commit`, it may take a moment to initialize and install the hook environments.
 
+## Running Program
+
+Ensure the Thymio Robot is connected and unlocked through Aseba Studio.
+Ensure External Camera Source is connected.
+
+Run the `main.py` file, using the following command:
+
+```bash
+uv run src/main.py
+```
+
 ## Maintainers
 
 [Soham Malhotra](https://github.com/sohamm29)
 [Paul Lefeuvre](https://github.com/PaulLefeuvre)
 [Remi Khani](https://github.com/remao15)
-[Sébastien Pegada](https://github.com/sohamm29)
+[Sébastien Pegada](https://github.com/Peg-maker)

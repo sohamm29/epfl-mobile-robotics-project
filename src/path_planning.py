@@ -1,78 +1,60 @@
 from heapq import heappop, heappush
 from time import perf_counter
 
-import matplotlib.pyplot as plt
+import cv2
 import numpy as np
+from config import CONFIG, PathPlanningConfig
 from data_types import Map, Path, Point, State
 from loguru import logger
-from matplotlib.patches import Patch
-from utils import angle_diff
-
-TURNING_WEIGHT = 0.5 / 180.0
-MOVEMENT_WEIGHT = 1.0
+from utils import angle_diff, cell_to_cm, cm_to_cell
+from visualizer import grid_to_image, to_px
 
 
 class PathPlanner:
-    def __init__(self, debug: bool = False):
+    def __init__(self, cfg: PathPlanningConfig = CONFIG.path_planning):
         """
         Function called on class instantiation, i.e. with planner = PathPlanner().
         Handles A* configuration and path computation over a generated Grid.
-
-        Args:
-         - debug (bool): Activates logging and debug visualization for the search
-                         process and final path.
         """
-        self.debug = debug
+        self._cfg = cfg
 
-    def _display_path(self, map: Map, path: Path, explored: set[Point] | None = None) -> None:
+    def display(
+        self,
+        map: Map,
+        path: Path | None,
+        explored: set[Point] | None = None,
+        base: np.ndarray | None = None,
+        px_per_cell: int | None = None,
+    ) -> np.ndarray | None:
         """
-        Function to display the output Path overlaid on the occupancy Grid.
+        Return a BGR image of the path (green) on top of the occupancy grid.
+        - explored: optional set of explored cells (row, col), drawn in light green.
+        - base: optional image to draw on, e.g. MapHandler.display() (must be drawn with the same px_per_cell).
+        Returns None if the map has no grid.
         """
         if map.grid is None:
-            return
+            return None
 
-        fig, ax = plt.subplots(figsize=(5, 5))
+        if px_per_cell is None:
+            px_per_cell = self._cfg.display_px_per_cell
 
-        display_grid = map.grid.astype(float)
-        ax.imshow(display_grid, cmap="Greys", vmin=0.0, vmax=1.0, origin="upper")
+        vis_cfg = CONFIG.visualizer
+        image = base.copy() if base is not None else grid_to_image(map.grid, px_per_cell, self._cfg.obstacle_weight)
 
-        path_rows = [row for row, _ in path.waypoints]
-        path_cols = [col for _, col in path.waypoints]
-        path_overlay = np.zeros_like(display_grid)
-        for row, col in path.waypoints:
-            path_overlay[row, col] = 1.0
-        if explored:
-            for waypoint in explored:
-                if path_overlay[waypoint[0], waypoint[1]] != 1.0:
-                    path_overlay[waypoint[0], waypoint[1]] = 0.5
-        ax.imshow(
-            np.ma.masked_equal(path_overlay, 0.0),
-            cmap="Greens",
-            vmin=0.0,
-            vmax=1.0,
-            alpha=0.6,
-            origin="upper",
-        )
+        for row, col in explored or ():
+            if map.grid[int(row), int(col)] > 0:
+                continue  # keep obstacles and dilation visible
+            x, y = to_px(row, col, px_per_cell)
+            cv2.rectangle(image, (x, y), (x + px_per_cell - 1, y + px_per_cell - 1), vis_cfg.explored_color, -1)
 
-        rows, cols = map.dimensions
-        ax.set_xticks(np.arange(cols))
-        ax.set_yticks(np.arange(rows))
-        ax.set_xticks(np.arange(-0.5, cols, 1), minor=True)
-        ax.set_yticks(np.arange(-0.5, rows, 1), minor=True)
-        ax.grid(which="minor", color="lightgray", linestyle="-", linewidth=0.75)
-        ax.tick_params(which="minor", bottom=False, left=False)
-        ax.plot(path_cols, path_rows, color="limegreen", linewidth=2, marker="o", label="Path")
-        ax.scatter(map.start_state.position[1], map.start_state.position[0], c="blue", s=80, label="Start", zorder=3)
-        ax.scatter(map.goal_state.position[1], map.goal_state.position[0], c="red", s=80, label="Goal", zorder=3)
-
-        ax.set_title("Occupancy Grid w/ Path")
-
-        handles, labels = ax.get_legend_handles_labels()
-        handles.append(Patch(facecolor="black", edgecolor="black", label="Obstacle"))
-        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.05, 1), borderaxespad=0.0)
-
-        plt.tight_layout()
-        plt.show()
+        if path is not None and path.waypoints:
+            # waypoints are in the control frame (x, y) cm -> convert to continuous padded cells
+            res = map.cell_resolution
+            pts = np.array([to_px(*cm_to_cell(wp, res), px_per_cell) for wp in path.waypoints], dtype=np.int32)
+            cv2.polylines(image, [pts], isClosed=False, color=vis_cfg.path_color, thickness=2)
+            for p in pts:
+                cv2.circle(image, (int(p[0]), int(p[1])), 3, vis_cfg.path_color, -1)
+        return image
 
     def _heuristic(self, a: State, b: State) -> float:
         """
@@ -85,16 +67,29 @@ class PathPlanner:
         dx = abs(a.position[0] - b.position[0])
         dy = abs(a.position[1] - b.position[1])
         if a.heading is not None and b.heading is not None:
-            turning_cost = TURNING_WEIGHT * abs(angle_diff(a.heading, b.heading))
+            turning_cost = self._cfg.turning_weight * abs(angle_diff(a.heading, b.heading))
         else:
             turning_cost = 0.0
         return float((dx + dy) + (np.sqrt(2) - 2) * min(dx, dy) + turning_cost)
 
-    def plan(self, map: Map) -> tuple[Path | None, set[Point], int]:
+    def plan(
+        self,
+        map: Map,
+        prune: bool | None = None,
+        lookahead_distance: int | None = None,
+        max_cost: float | None = None,
+    ) -> tuple[Path | None, set[Point], int]:
         """
         Run the A* search algorithm on the input Grid,
         start -> goal and return a Path object.
+        If prune is True it will post-process optimize the path.
         """
+        if prune is None:
+            prune = self._cfg.prune
+        if lookahead_distance is None:
+            lookahead_distance = self._cfg.lookahead_distance
+        if max_cost is None:
+            max_cost = self._cfg.max_cost
         start_cell = (int(round(map.start_state.position[0])), int(round(map.start_state.position[1])))
         goal_cell = (int(round(map.goal_state.position[0])), int(round(map.goal_state.position[1])))
         S: State = State(position=start_cell, heading=map.start_state.heading)
@@ -136,12 +131,12 @@ class PathPlanner:
                 # Check the position is within bounds
                 if 0 <= nr < map.dimensions[0] and 0 <= nc < map.dimensions[1]:
                     # Check the position is not an obstacle
-                    if map.grid[nr][nc] != 1:
+                    if map.grid[nr][nc] != self._cfg.obstacle_weight:
                         if neighbour.heading is not None and current_state.heading is not None:
-                            turning_cost = TURNING_WEIGHT * abs(angle_diff(neighbour.heading, current_state.heading))
+                            turning_cost = self._cfg.turning_weight * abs(angle_diff(neighbour.heading, current_state.heading))
                         else:
                             turning_cost = 0.0
-                        tentative_g_cost = float(current_g_cost + MOVEMENT_WEIGHT + map.grid[nr, nc] + turning_cost)
+                        tentative_g_cost = float(current_g_cost + self._cfg.movement_weight + map.grid[nr, nc] + turning_cost)
 
                         if neighbour.position not in g_costs or g_costs[neighbour.position] > tentative_g_cost:
                             g_costs[neighbour.position] = tentative_g_cost
@@ -161,8 +156,14 @@ class PathPlanner:
             solution.reverse()
 
             ideal_path = Path(waypoints=solution, cost=g_costs[G.position])
-            if self.debug:
-                self._display_path(map, ideal_path, explored=explored)
+
+            # Both branches return waypoints in the control frame, (x, y) cm
+            if prune:
+                ideal_path = self._line_of_sight_pruning(map, ideal_path, lookahead_distance, max_cost)
+            else:
+                ideal_path = self._convert_path_from_cells_to_points(ideal_path, map)
+
+            logger.info(f"Path={ideal_path}")
             return ideal_path, explored, operation_count
         else:
             logger.info("Path planning could not find a solution.")
@@ -201,26 +202,25 @@ class PathPlanner:
 
         return Path(waypoints=line)
 
-    def LOS_pruning(self, map: Map, path: Path, max_dist: int = 5, max_cost: float = 0) -> Path:
+    def _line_of_sight_pruning(self, map: Map, path: Path, lookahead_distance: int, max_cost: float) -> Path:
         """
         Line-of-sight pruning determines what points in the Path can be skipped entirlely for a smaller Path -
         for each point we see what the farthest point that we can see without any obstacles is,
         and skip any points in between.
+
+        lookahead_distance: looks "n" waypoints into the future.
+        max_cost: minimum defined threshold to evaluate terrain as candidate
         """
         pruned_points: list[Point] = [path.waypoints[0]]
-
-        logger.debug(f"Path waypoints: {path.waypoints}")
 
         i = 0
         start_time = perf_counter()
         while i < len(path.waypoints) - 1:
             waypoint = path.waypoints[i]
 
-            best_j = i + 2 + max_dist
-            for j in range(i + 2, min(len(path.waypoints), i + 3 + max_dist)):
+            best_j = i + 2 + lookahead_distance
+            for j in range(i + 2, min(len(path.waypoints), i + 3 + lookahead_distance)):
                 line = self._bresenham_line(waypoint, path.waypoints[j])
-                logger.debug(f"Checking index {i} to {j}: {line.waypoints}")
-
                 collision = False
                 for p in line.waypoints:
                     if map.grid is not None and map.grid[p[0]][p[1]] > max_cost:
@@ -244,6 +244,12 @@ class PathPlanner:
         pruned_path = Path(waypoints=pruned_points, cost=path.cost)
         logger.info(f"Original Path Size = {len(path.waypoints)} Pruned Path Size = {len(pruned_path.waypoints)}")
         logger.info(f"Pruning Duration = {(end_time - start_time):.4f}s")
-        if self.debug:
-            self._display_path(map, pruned_path)
-        return pruned_path
+        logger.debug(f"Prunned Path= {pruned_path}")
+        return self._convert_path_from_cells_to_points(pruned_path, map)
+
+    def _convert_path_from_cells_to_points(self, path: Path, grid_map: Map) -> Path:
+        """
+        Path is currently operated as padded grid cells (row, col); converts it to control frame (x, y) cm (cell centres).
+        """
+        path.waypoints = [cell_to_cm(cell, grid_map.cell_resolution) for cell in path.waypoints]
+        return path

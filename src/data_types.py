@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-# Type alias or structure representing the occupancy grid from MapGenerator
+# Type alias or structure representing the occupancy grid from MapHandler
 type Grid = np.ndarray | None
 type Point = tuple[float, float]
 type Heading = float | None  # (Degrees) 0 at north, ranging over (-180, 180]. None values indicate heading is not important
@@ -78,6 +78,7 @@ class Map:
 
     grid: Grid = None
     dimensions: tuple[int, int] = (0, 0)
+    cell_resolution: int = 0
     start_state: State = State(position=(0, 0), heading=0)
     goal_state: State = State(position=(0, 0), heading=None)
 

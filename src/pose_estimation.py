@@ -1,44 +1,204 @@
+import cv2
+import numpy as np
+from config import CONFIG, AppConfig
 from data_types import SensorData, State
+from loguru import logger
+from utils import wrap_angle
+from visualizer import draw_pose, to_px
 
 
 class PoseEstimator:
     """
-    Responsible for estimating pose of Robot
+    Particle filter estimating the robot pose [x (cm), y (cm), heading (deg)].
+
+    Frame (same as the camera / map, see utils.get_aruco_tag):
+      - (x, y) in cm from the map's inner top-left corner (see MapHandler.get_robot_state)
+      - x points right (east), y points DOWN (south), like image coordinates
+      - heading in degrees, 0 = north (up), clockwise positive, range (-180, 180]
     """
 
-    def __init__(self, debug: bool = False) -> None:
+    def __init__(
+        self,
+        init_state: State,
+        seed: int | None = None,
+        cfg: AppConfig = CONFIG,
+    ) -> None:
         """
-        Instantiate class for Pose Estimation
+        Instantiate the filter with all particles around the given start pose.
         """
-        self._debug = debug
+        self._cfg = cfg
+        self._pf = cfg.particle_filter
+        self._n: int = self._pf.n_particles
+        self._rng = np.random.default_rng(seed)
+        self._lifted_steps: int = 0
+        self.reset(init_state)
 
-    def _display(self) -> None:
+    @property
+    def particles(self) -> np.ndarray:
+        """(N, 3) array of particles [x, y, heading] (read-only copy, for plots and tests)."""
+        return self._particles.copy()
+
+    def reset(self, state: State) -> None:
         """
-        Display the probability distribution of states.
+        Re-initialise the particle cloud around a known pose (start, or after kidnapping).
         """
-        raise NotImplementedError("TBD")
+        x, y = state.position
+        pos_std, head_std = self._pf.init_pos_std_cm, self._pf.init_heading_std_deg
+        self._particles = np.column_stack(
+            [
+                self._rng.normal(x, pos_std, self._n),
+                self._rng.normal(y, pos_std, self._n),
+                wrap_angle(self._rng.normal(state.heading, head_std, self._n)),
+            ]
+        )
+        self._weights = np.full(self._n, 1.0 / self._n)
+        self._draw_scales()
+        logger.debug(f"Particle filter reset around {state}")
+
+    def _draw_scales(self) -> None:
+        """
+        Give each particle its own calibration error (factor on v and w).
+        Matches the run-to-run error measured in the odometry tests (sandbox/calibration/odometry).
+        """
+        self._v_scale = self._rng.normal(1.0, self._pf.v_scale_std, self._n)
+        self._w_scale = self._rng.normal(1.0, self._pf.w_scale_std, self._n)
 
     def is_kidnapped(self, current_state: State, data: SensorData) -> bool:
         """
-        Returns True if detected that robot has been kidnapped (i.e. lifted off the ground.)
+        Returns True while the robot is lifted off the ground: both ground sensors see (almost) nothing
+        for a few consecutive steps (so driving over a dark spot of the map doesn't trigger it).
         """
-        return False
+        cfg = self._cfg.kidnapping
+        lifted = max(data.prox_ground) < cfg.ground_threshold
+        self._lifted_steps = self._lifted_steps + 1 if lifted else 0
+        return self._lifted_steps >= cfg.min_lifted_steps
+
+    def _estimate_w(self, left_speed: int, right_speed: int) -> float:
+        """
+        Estimate the angular velocity of the robot (deg/s) using calibrated values
+        """
+        return (left_speed - right_speed) * self._cfg.calibration.w_coef
+
+    def _estimate_v(self, left_speed: int, right_speed: int) -> float:
+        """
+        Estimate the linear velocity of the robot (cm/s) using calibrated values
+        """
+        return 0.5 * (left_speed + right_speed) * self._cfg.calibration.v_coef
 
     def move(self, left_speed: int, right_speed: int, dt: float) -> None:
         """
-        Updated probability with motion rules updates.
+        Prediction step: move every particle with the odometry model and its own noise.
         """
-        return
+        v = self._estimate_v(left_speed, right_speed) * self._v_scale  # (N,) cm/s
+        w = self._estimate_w(left_speed, right_speed) * self._w_scale  # (N,) deg/s
+        x, y, h = self._particles.T
+
+        # Heading drift when driving (motor imbalance): random walk growing with distance travelled
+        drift = self._rng.normal(0.0, self._pf.drift_deg_per_sqrt_cm * np.sqrt(np.abs(v) * dt))
+
+        # Midpoint method: use the heading halfway through the step (dx = +sin, dy = -cos, see frame)
+        mid = np.radians(h + 0.5 * w * dt)
+        self._particles = np.column_stack(
+            [
+                x + v * dt * np.sin(mid),
+                y - v * dt * np.cos(mid),
+                wrap_angle(h + w * dt + drift),
+            ]
+        )
+
+    def _camera_log_likelihood(self, cam: State) -> np.ndarray:
+        """
+        Measurement model: log p(camera pose | particle) for every particle, as an (N,) array.
+        Any constant offset is fine (it cancels when the weights are normalised).
+
+        Placeholder: independent Gaussian noise on position and heading (std from config.yaml).
+        To be replaced/refined by the camera model. cam is in this filter's frame (cm, x/y, heading deg).
+        """
+        dx = self._particles[:, 0] - cam.position[0]
+        dy = self._particles[:, 1] - cam.position[1]
+        dh = wrap_angle(self._particles[:, 2] - cam.heading)
+        return -0.5 * ((dx**2 + dy**2) / self._pf.camera_pos_std_cm**2 + dh**2 / self._pf.camera_heading_std_deg**2)
 
     def sense(self, data: SensorData) -> None:
         """
-        Update probability with sensed data.
+        Correction step (Bayes): new weight = old weight x likelihood of the camera pose, then resample if needed.
+        Does nothing when the camera is hidden (pose_from_camera is None) or has no heading (blob fallback):
+        the cloud keeps spreading.
         """
-        return
+        cam = data.pose_from_camera
+        if cam is None or cam.heading is None:
+            return
+
+        log_w = self._camera_log_likelihood(cam)
+        weights = self._weights * np.exp(log_w - log_w.max())  # subtract max to avoid underflow
+        self._weights = weights / weights.sum()
+
+        # Resample only when the weights are uneven (effective sample size below N/2)
+        if 1.0 / np.sum(self._weights**2) < self._n / 2:
+            self._resample()
+
+    def _resample(self) -> None:
+        """
+        Systematic resampling, plus a small jitter so duplicated particles don't stay identical.
+        """
+        # N evenly spaced pointers in [0, 1), shifted by one random offset
+        pointers = (self._rng.random() + np.arange(self._n)) / self._n
+
+        # CDF of the weights: particle i owns the interval (cdf[i-1], cdf[i]]
+        cdf = np.cumsum(self._weights)
+        cdf[-1] = 1.0  # guard against rounding (sum can be 0.9999...)
+
+        # Particle each pointer falls into: heavy particles are picked several times
+        idx = np.searchsorted(cdf, pointers)
+
+        pos_std, head_std = self._pf.resample_pos_std_cm, self._pf.resample_heading_std_deg
+        self._particles = self._particles[idx] + self._rng.normal(0.0, [pos_std, pos_std, head_std], (self._n, 3))
+        self._particles[:, 2] = wrap_angle(self._particles[:, 2])
+        self._weights = np.full(self._n, 1.0 / self._n)
+        self._draw_scales()  # fresh scales keep the spread realistic for the next camera outage
 
     def get_estimate(self) -> State:
         """
-        Returns an estimate of the state of where the Robot is.
-        If debug flag is true, displays the Probability distribution Grid
+        Returns the weighted mean pose (circular mean for the heading).
         """
-        raise NotImplementedError("TBD")
+        x, y = self._weights @ self._particles[:, :2]
+        h = np.radians(self._particles[:, 2])
+        heading = np.degrees(np.arctan2(self._weights @ np.sin(h), self._weights @ np.cos(h)))
+        return State(position=(float(x), float(y)), heading=float(heading))
+
+    def display(
+        self,
+        width_cm: float | None = None,
+        height_cm: float | None = None,
+        px_per_cm: int | None = None,
+        gridline_cm: int | None = None,
+    ) -> np.ndarray:
+        """
+        Return a BGR image of the particle cloud (magenta) and the estimate (red pose),
+        on its own white canvas of width_cm x height_cm, with grey lines every gridline_cm.
+        Same frame as the filter: x right, y down, in cm.
+        """
+        if width_cm is None:
+            width_cm = self._cfg.map.width
+        if height_cm is None:
+            height_cm = self._cfg.map.height
+        if px_per_cm is None:
+            px_per_cm = self._pf.ppcm
+        if gridline_cm is None:
+            gridline_cm = self._pf.gridline_cm
+
+        vis_cfg = self._cfg.visualizer
+        w, h = int(width_cm * px_per_cm), int(height_cm * px_per_cm)
+        image = np.full((h, w, 3), 255, dtype=np.uint8)
+        for x in range(0, w, gridline_cm * px_per_cm):
+            cv2.line(image, (x, 0), (x, h), vis_cfg.gridline_color, 1)
+        for y in range(0, h, gridline_cm * px_per_cm):
+            cv2.line(image, (0, y), (w, y), vis_cfg.gridline_color, 1)
+
+        for x, y, _ in self._particles:
+            cv2.circle(image, to_px(y, x, px_per_cm), 2, vis_cfg.particle_color, -1)
+
+        est = self.get_estimate()
+        x, y = est.position
+        draw_pose(image, to_px(y, x, px_per_cm), est.heading, vis_cfg.estimate_color)
+        return image
