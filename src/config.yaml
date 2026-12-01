@@ -12,8 +12,8 @@ map:
   map_tag_ids: [0, 1, 2, 3]
   robot_tag_id: 4
   cell_resolution: 2            # cell width/height in cm
-  width: 75                     # physical map width in cm
-  height: 60                    # physical map height in cm
+  width: 75                  # physical map width in cm
+  height: 57                   # physical map height in cm
   dilation_margin: 6            # obstacle dilation margin in grid cells
   padding_cells: 1              # border of obstacle cells added around the grid
   px_per_cell: 20               # warped image pixels per cell
@@ -24,11 +24,11 @@ map:
   # Note openCV scales are H: 0 - 180, S: 0 - 255, V: 0 - 255
   hsv:
     tree:
-      low: [60, 120, 90]
-      high: [85, 155, 105]
+      low: [40, 100, 50]
+      high: [80, 155, 120]
     fire:
-      low: [0, 40, 170]
-      high: [20, 80, 190]
+      low: [0, 160, 130]
+      high: [8, 170, 150]
     robot:
       low: [0, 0, 200]
       high: [179, 55, 255]
@@ -36,7 +36,7 @@ map:
 # Global path planning (path_planning.py)
 path_planning:
   prune: true
-  lookahead_distance: 7
+  lookahead_distance: 10
   max_cost: 0.0
   turning_weight: 0.0277  # 5.0 / 180.0
   movement_weight: 1.0

@@ -171,7 +171,8 @@ async def main():
 
             # undistort the map with the camera calibration matrix
             t0 = time.perf_counter()
-            undistorted_frame = map_handler.undistort(frame)
+            # undistorted_frame = map_handler.undistort(frame)
+            undistorted_frame = frame
             t_undistort = time.perf_counter() - t0
             # undistorted_frame = frame
 
