@@ -4,20 +4,20 @@ from pathlib import Path
 import cv2
 import numpy as np
 import yaml
+from config import CONFIG, CONFIG_PATH, CalibrationConfig
 from loguru import logger
-
-CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
 
 class MapCameraCalibrator:
-    def __init__(self, img_count: int = 20) -> None:
-        self._img_count = img_count
+    def __init__(self, cfg: CalibrationConfig = CONFIG.calibration) -> None:
+        self._cfg = cfg
+        self._img_count = cfg.img_count
 
         self._ARUCO_DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_50)
-        self._SQUARES_X = 5
-        self._SQUARES_Y = 7
-        self._SQUARE_LENGTH = 2.5  # Square side length (in cm)
-        self._MARKER_LENGTH = 1.8  # ArUco marker side length (in cm)
+        self._SQUARES_X = cfg.squares_x
+        self._SQUARES_Y = cfg.squares_y
+        self._SQUARE_LENGTH = cfg.square_length  # Square side length (in cm)
+        self._MARKER_LENGTH = cfg.marker_length  # ArUco marker side length (in cm)
         self._board = cv2.aruco.CharucoBoard(
             (self._SQUARES_X, self._SQUARES_Y), self._SQUARE_LENGTH, self._MARKER_LENGTH, self._ARUCO_DICT
         )
@@ -79,7 +79,7 @@ class MapCameraCalibrator:
             logger.debug(f"Loaded all images. Last file: img_{i-1}.png")
         else:
             i = 0
-            cam = cv2.VideoCapture(1)
+            cam = cv2.VideoCapture(self._cfg.camera_index)
             cv2.namedWindow("test")
             p = Path("temp/")
             p.mkdir(parents=True, exist_ok=True)
@@ -137,12 +137,11 @@ class MapCameraCalibrator:
         CONFIG_PATH.write_text(text + sep + block)
 
     def load_calibration(self) -> list:
-        with open(CONFIG_PATH) as f:
-            calib_params = yaml.safe_load(f)["camera_calibration"]
-            w, h = map(int, calib_params["size"])
+        calib = CONFIG.camera_calibration
+        w, h = calib.size
         return [
-            np.array(calib_params["camera_matrix"], dtype=np.float64).reshape(3, 3),
-            np.array(calib_params["dist_coeff"], dtype=np.float64).ravel(),
+            calib.camera_matrix,
+            calib.dist_coeff,
             w,
             h,
         ]

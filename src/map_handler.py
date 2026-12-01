@@ -1,42 +1,22 @@
-from pathlib import Path
-
 import cv2
 import numpy as np
+from config import CONFIG, MapConfig
 from data_types import Map, Point, State
 from loguru import logger
 from map_camera_calibrator import MapCameraCalibrator
-from utils import GRID_PADDING_CELLS, cm_to_cell, cm_to_cell_index, get_aruco_tag
-from visualizer import GOAL_COLOR, ROBOT_COLOR, START_COLOR, draw_pose, grid_to_image, to_px
-
-SPACEBAR_KEY_VAL = 32
-PX_PER_CELL = 20
-OBSTACLE_DETECTION_NOISE_THRESHOLD = 50
-DILATION_DECAY_RATE = 0.4
-OBSTACLE_WEIGHT = 10
-
-# Note openCV scales are different, they go H: 0 - 180, S: 0 - 255, V: 0 - 255
-TREE_HSV_LOW = np.array([60, 120, 90])
-TREE_HSV_HIGH = np.array([85, 155, 105])
-FIRE_HSV_LOW = np.array([0, 40, 170])
-FIRE_HSV_HIGH = np.array([20, 80, 190])
-ROBOT_HSV_LOW = np.array([0, 0, 200])
-ROBOT_HSV_HIGH = np.array([179, 55, 255])
-
-CONFIG_PATH = Path(__file__).with_name("config.yaml")
+from utils import cm_to_cell, cm_to_cell_index, get_aruco_tag
+from visualizer import draw_pose, grid_to_image, to_px
 
 
 class MapHandler:
-    def __init__(self, map_tag_ids: list[int], robot_tag_id: int):
+    def __init__(self, cfg: MapConfig = CONFIG.map):
         """
         Function called on class instantiation, i.e. with a = MapHandler().
         Also handles the interaction with the camera, and image processing.
-
-        Args:
-         - robot_tag_id (int): ArUco tag ID mounted on the Thymio robot.
-         - map_tag_ids (list[int]): ArUco tag ID's for map delimitation.
         """
-        self._map_tag_ids = map_tag_ids
-        self._robot_tag_id = robot_tag_id
+        self._cfg = cfg
+        self._map_tag_ids = cfg.map_tag_ids
+        self._robot_tag_id = cfg.robot_tag_id
         self._map: Map = Map()
         self._transform_matrix: np.ndarray | None = None
         self._warped_size: tuple[int, int] = (0, 0)
@@ -85,7 +65,7 @@ class MapHandler:
         Returns an image that is already warped, cropped to the map ROI, and blurred.
         """
         rows, cols = self._map.dimensions
-        out_w, out_h = cols * PX_PER_CELL, rows * PX_PER_CELL
+        out_w, out_h = cols * self._cfg.px_per_cell, rows * self._cfg.px_per_cell
         self._warped_size = (out_w, out_h)
         src = np.array(aruco_tags_loc, dtype=np.float32)
         dst = np.array([[0, 0], [out_w, 0], [out_w, out_h], [0, out_h]], dtype=np.float32)
@@ -98,7 +78,7 @@ class MapHandler:
         self,
         map_width: float,
         map_height: float,
-        cell_resolution: int = 5,
+        cell_resolution: int,
     ) -> None:
         """
         Given the desired resolution (in centimetres), build the grid layout.
@@ -148,15 +128,15 @@ class MapHandler:
 
     def _px_to_cm(self, px: Point) -> Point:
         """
-        Warped-image pixel (x, y) -> control frame (x, y) cm. The warped image has PX_PER_CELL pixels per cell.
+        Warped-image pixel (x, y) -> control frame (x, y) cm. The warped image has px_per_cell pixels per cell.
         """
-        cm_per_px = self._map.cell_resolution / PX_PER_CELL
+        cm_per_px = self._map.cell_resolution / self._cfg.px_per_cell
         return (px[0] * cm_per_px, px[1] * cm_per_px)
 
     def _detect_obstacles(
         self,
         image: np.ndarray,
-        dilation_margin: int = 0,
+        dilation_margin: int,
     ) -> None:
         """
         Update the Grid cells with obstacle (trees, rocks) location and optional
@@ -166,17 +146,17 @@ class MapHandler:
             return
         rows, cols = self._map.dimensions
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-        raw_mask = cv2.inRange(hsv, TREE_HSV_LOW, TREE_HSV_HIGH)
+        raw_mask = cv2.inRange(hsv, self._cfg.tree_hsv.low, self._cfg.tree_hsv.high)
 
         # mask is on original image, resize to col, rows and interpolate between 0 - 255, check
         # >threshold to avoid computer noise detecting false obstacles
-        raw_grid = (cv2.resize(raw_mask, (cols, rows), interpolation=cv2.INTER_AREA) > OBSTACLE_DETECTION_NOISE_THRESHOLD).astype(
-            np.uint8
-        )
+        raw_grid = (
+            cv2.resize(raw_mask, (cols, rows), interpolation=cv2.INTER_AREA) > self._cfg.obstacle_detection_noise_threshold
+        ).astype(np.uint8)
 
         # dilation, add a 1 near any cell that has a one
         self._dilation_margin = dilation_margin
-        dilated_grid = raw_grid.astype(float) * OBSTACLE_WEIGHT
+        dilated_grid = raw_grid.astype(float) * self._cfg.obstacle_weight
 
         if dilation_margin > 0:
             # distanceTransform measures distance to the nearest 0-pixel,
@@ -188,9 +168,9 @@ class MapHandler:
             in_margin = (dist > 0) & (dist <= dilation_margin)
 
             # Exponential decay: tune decay_rate to control how fast the cost drops off
-            decay_rate = DILATION_DECAY_RATE
+            decay_rate = self._cfg.dilation_decay_rate
             self._dilation_mask = np.zeros_like(dilated_grid)
-            self._dilation_mask[in_margin] = OBSTACLE_WEIGHT * np.exp(-decay_rate * dist[in_margin])
+            self._dilation_mask[in_margin] = self._cfg.obstacle_weight * np.exp(-decay_rate * dist[in_margin])
 
             # Apply the exponential gradient to the grid
             dilated_grid[in_margin] = self._dilation_mask[in_margin]
@@ -203,7 +183,7 @@ class MapHandler:
             logger.debug(
                 f"Obstacle dilation active: {dilation_margin} cell(s) "
                 f"(+{int(np.sum(self._dilation_mask))} dilated grid cells)."
-                f"Decay Factor = {DILATION_DECAY_RATE}"
+                f"Decay Factor = {self._cfg.dilation_decay_rate}"
             )
 
     def _detect_fire(self, image: np.ndarray) -> bool:
@@ -217,7 +197,7 @@ class MapHandler:
             logger.error("Unable to warp Image.")
             return False
 
-        px = self._find_blob_center(image_warped, FIRE_HSV_LOW, FIRE_HSV_HIGH)
+        px = self._find_blob_center(image_warped, self._cfg.fire_hsv.low, self._cfg.fire_hsv.high)
         if px is None:
             logger.error("Unable to detect Fire (goal).")
             return False
@@ -252,15 +232,15 @@ class MapHandler:
             return
 
         # Pad on all 4 sides with obstacle cost
-        pad = GRID_PADDING_CELLS
-        self._map.grid = np.pad(self._map.grid, pad_width=pad, mode="constant", constant_values=OBSTACLE_WEIGHT)
+        pad = self._cfg.padding_cells
+        self._map.grid = np.pad(self._map.grid, pad_width=pad, mode="constant", constant_values=self._cfg.obstacle_weight)
         self._map.dimensions = self._map.grid.shape
 
         if self._dilation_mask is not None:
             # update dilation to match padding added to map
             self._dilation_mask = np.pad(self._dilation_mask, pad_width=pad, mode="constant", constant_values=0)
 
-    def display(self, robot_state: State | None = None, px_per_cell: int = 10) -> np.ndarray | None:
+    def display(self, robot_state: State | None = None, px_per_cell: int | None = None) -> np.ndarray | None:
         """
         Return a BGR image of the occupancy grid (obstacles black, dilation grey),
         with start (blue), goal (red) and, if given, the robot pose (orange, control frame in cm).
@@ -269,14 +249,18 @@ class MapHandler:
         if self._map.grid is None:
             return None
 
-        image = grid_to_image(self._map.grid, px_per_cell, OBSTACLE_WEIGHT)
+        if px_per_cell is None:
+            px_per_cell = self._cfg.display_px_per_cell
+
+        vis_cfg = CONFIG.visualizer
+        image = grid_to_image(self._map.grid, px_per_cell, self._cfg.obstacle_weight)
         sr, sc = self._map.start_state.position
         gr, gc = self._map.goal_state.position
-        cv2.circle(image, to_px(sr + 0.5, sc + 0.5, px_per_cell), 6, START_COLOR, -1)  # cell centres
-        cv2.circle(image, to_px(gr + 0.5, gc + 0.5, px_per_cell), 6, GOAL_COLOR, -1)
+        cv2.circle(image, to_px(sr + 0.5, sc + 0.5, px_per_cell), 6, vis_cfg.start_color, -1)  # cell centres
+        cv2.circle(image, to_px(gr + 0.5, gc + 0.5, px_per_cell), 6, vis_cfg.goal_color, -1)
         if robot_state is not None:
             row, col = cm_to_cell(robot_state.position, self._map.cell_resolution)
-            draw_pose(image, to_px(row, col, px_per_cell), robot_state.heading, ROBOT_COLOR)
+            draw_pose(image, to_px(row, col, px_per_cell), robot_state.heading, vis_cfg.robot_color)
         return image
 
     def annotate_tags(self, frame: np.ndarray) -> np.ndarray:
@@ -305,8 +289,8 @@ class MapHandler:
 
     def get_robot_state(
         self,
-        robot_tag_id: int,
         frame: np.ndarray,
+        robot_tag_id: int | None = None,
         warped: np.ndarray | None = None,
     ) -> State | None:
         """
@@ -316,6 +300,8 @@ class MapHandler:
         Returns None if the robot can't be found at all (e.g. camera covered).
         Pass `warped` (= self.warp(frame)) if already computed, to avoid warping twice.
         """
+        if robot_tag_id is None:
+            robot_tag_id = self._robot_tag_id
         if warped is None:
             warped = self.warp(frame)
         if warped is None:
@@ -325,7 +311,7 @@ class MapHandler:
         robot_tags = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
 
         if not robot_tags:
-            px = self._find_blob_center(warped, ROBOT_HSV_LOW, ROBOT_HSV_HIGH)
+            px = self._find_blob_center(warped, self._cfg.robot_hsv.low, self._cfg.robot_hsv.high)
             if px is None:
                 logger.debug("No Robot Tag or white blob found.")
                 return None
@@ -336,22 +322,30 @@ class MapHandler:
 
     def generate(
         self,
-        cell_resolution: int,
-        map_width: float,
-        map_height: float,
         frame: np.ndarray,
-        dilation_margin: int = 0,
+        cell_resolution: int | None = None,
+        map_width: float | None = None,
+        map_height: float | None = None,
+        dilation_margin: int | None = None,
     ) -> Map | None:
         """
         Function to display map after generation.
 
         Args:
+        - frame (np.ndarray): The image of the map from which we want to generate the map.
         - cell_resolution (int): Desired cell width/height (in cm)
         - map_width (float): Physical map width (in cm)
         - map_height (float): Physical map height (in cm)
         - dilation_margin (int): Obstacle dilation margin (in number of grid cells)
-        - frame (np.ndarray): The image of the map from which we want to generate the map.
         """
+        if cell_resolution is None:
+            cell_resolution = self._cfg.cell_resolution
+        if map_width is None:
+            map_width = self._cfg.width
+        if map_height is None:
+            map_height = self._cfg.height
+        if dilation_margin is None:
+            dilation_margin = self._cfg.dilation_margin
 
         if frame is None:
             logger.error("None object passed for 'image_path'. Please ensure a valid object of type 'str' or 'Path' is passed.")

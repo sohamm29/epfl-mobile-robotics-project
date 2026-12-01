@@ -3,22 +3,20 @@ from time import perf_counter
 
 import cv2
 import numpy as np
+from config import CONFIG, PathPlanningConfig
 from data_types import Map, Path, Point, State
 from loguru import logger
-from map_handler import OBSTACLE_WEIGHT
 from utils import angle_diff, cell_to_cm, cm_to_cell
-from visualizer import EXPLORED_COLOR, PATH_COLOR, grid_to_image, to_px
-
-TURNING_WEIGHT = 5.0 / 180.0
-MOVEMENT_WEIGHT = 1.0
+from visualizer import grid_to_image, to_px
 
 
 class PathPlanner:
-    def __init__(self):
+    def __init__(self, cfg: PathPlanningConfig = CONFIG.path_planning):
         """
         Function called on class instantiation, i.e. with planner = PathPlanner().
         Handles A* configuration and path computation over a generated Grid.
         """
+        self._cfg = cfg
 
     def display(
         self,
@@ -26,7 +24,7 @@ class PathPlanner:
         path: Path | None,
         explored: set[Point] | None = None,
         base: np.ndarray | None = None,
-        px_per_cell: int = 10,
+        px_per_cell: int | None = None,
     ) -> np.ndarray | None:
         """
         Return a BGR image of the path (green) on top of the occupancy grid.
@@ -37,21 +35,25 @@ class PathPlanner:
         if map.grid is None:
             return None
 
-        image = base.copy() if base is not None else grid_to_image(map.grid, px_per_cell, OBSTACLE_WEIGHT)
+        if px_per_cell is None:
+            px_per_cell = self._cfg.display_px_per_cell
+
+        vis_cfg = CONFIG.visualizer
+        image = base.copy() if base is not None else grid_to_image(map.grid, px_per_cell, self._cfg.obstacle_weight)
 
         for row, col in explored or ():
             if map.grid[int(row), int(col)] > 0:
                 continue  # keep obstacles and dilation visible
             x, y = to_px(row, col, px_per_cell)
-            cv2.rectangle(image, (x, y), (x + px_per_cell - 1, y + px_per_cell - 1), EXPLORED_COLOR, -1)
+            cv2.rectangle(image, (x, y), (x + px_per_cell - 1, y + px_per_cell - 1), vis_cfg.explored_color, -1)
 
         if path is not None and path.waypoints:
             # waypoints are in the control frame (x, y) cm -> convert to continuous padded cells
             res = map.cell_resolution
             pts = np.array([to_px(*cm_to_cell(wp, res), px_per_cell) for wp in path.waypoints], dtype=np.int32)
-            cv2.polylines(image, [pts], isClosed=False, color=PATH_COLOR, thickness=2)
+            cv2.polylines(image, [pts], isClosed=False, color=vis_cfg.path_color, thickness=2)
             for p in pts:
-                cv2.circle(image, (int(p[0]), int(p[1])), 3, PATH_COLOR, -1)
+                cv2.circle(image, (int(p[0]), int(p[1])), 3, vis_cfg.path_color, -1)
         return image
 
     def _heuristic(self, a: State, b: State) -> float:
@@ -65,19 +67,29 @@ class PathPlanner:
         dx = abs(a.position[0] - b.position[0])
         dy = abs(a.position[1] - b.position[1])
         if a.heading is not None and b.heading is not None:
-            turning_cost = TURNING_WEIGHT * abs(angle_diff(a.heading, b.heading))
+            turning_cost = self._cfg.turning_weight * abs(angle_diff(a.heading, b.heading))
         else:
             turning_cost = 0.0
         return float((dx + dy) + (np.sqrt(2) - 2) * min(dx, dy) + turning_cost)
 
     def plan(
-        self, map: Map, prune: bool = True, lookahead_distance: int = 5, max_cost: float = 0.0
+        self,
+        map: Map,
+        prune: bool | None = None,
+        lookahead_distance: int | None = None,
+        max_cost: float | None = None,
     ) -> tuple[Path | None, set[Point], int]:
         """
         Run the A* search algorithm on the input Grid,
         start -> goal and return a Path object.
         If prune is True it will post-process optimize the path.
         """
+        if prune is None:
+            prune = self._cfg.prune
+        if lookahead_distance is None:
+            lookahead_distance = self._cfg.lookahead_distance
+        if max_cost is None:
+            max_cost = self._cfg.max_cost
         start_cell = (int(round(map.start_state.position[0])), int(round(map.start_state.position[1])))
         goal_cell = (int(round(map.goal_state.position[0])), int(round(map.goal_state.position[1])))
         S: State = State(position=start_cell, heading=map.start_state.heading)
@@ -119,12 +131,12 @@ class PathPlanner:
                 # Check the position is within bounds
                 if 0 <= nr < map.dimensions[0] and 0 <= nc < map.dimensions[1]:
                     # Check the position is not an obstacle
-                    if map.grid[nr][nc] != OBSTACLE_WEIGHT:
+                    if map.grid[nr][nc] != self._cfg.obstacle_weight:
                         if neighbour.heading is not None and current_state.heading is not None:
-                            turning_cost = TURNING_WEIGHT * abs(angle_diff(neighbour.heading, current_state.heading))
+                            turning_cost = self._cfg.turning_weight * abs(angle_diff(neighbour.heading, current_state.heading))
                         else:
                             turning_cost = 0.0
-                        tentative_g_cost = float(current_g_cost + MOVEMENT_WEIGHT + map.grid[nr, nc] + turning_cost)
+                        tentative_g_cost = float(current_g_cost + self._cfg.movement_weight + map.grid[nr, nc] + turning_cost)
 
                         if neighbour.position not in g_costs or g_costs[neighbour.position] > tentative_g_cost:
                             g_costs[neighbour.position] = tentative_g_cost

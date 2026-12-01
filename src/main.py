@@ -5,6 +5,7 @@ import time
 import cv2
 import numpy as np
 import visualizer
+from config import CONFIG
 from data_types import Command, Map, Mode, Path, State
 from local_avoidance import LocalAvoider
 from loguru import logger
@@ -16,29 +17,16 @@ from state_machine import StateMachine
 from tdmclient import ClientAsync
 from utils import apply_command, read_sensor_data
 
-DEBUG = False
-CAMERA_INDEX = 1
-MAP_TAG_IDS = [0, 1, 2, 3]
-ROBOT_TAG_ID = 4
-MAP_CELL_RESOLUTION = 2
-MAP_CELL_WIDTH = 75
-MAP_CELL_HEIGHT = 60
-MAP_DILATION_MARGIN = 6
-PATH_PRUNE = True
-PATH_LOOKAHEAD_DISTANCE = 7
-LOOP_SLEEP = 0.01  # s, extra yield per control step (camera read already takes ~33 ms)
-MAX_DT = 0.3  # s, clamp on measured dt fed to odometry
-
 
 async def setup_logger():
     """
     Setup logger configuration so that it outputs "DEBUG" level logs depending on the DEBUG flag
     """
     logger.remove()
-    logger.add(sys.stderr, level="DEBUG" if DEBUG else "INFO")
+    logger.add(sys.stderr, level="DEBUG" if CONFIG.runtime.debug else "INFO")
 
 
-async def wait_for_available_node(client, timeout=15):
+async def wait_for_available_node(client, timeout: float = CONFIG.runtime.node_timeout):
     """
     Ensures Robot is active and accepting connections, once active returns the node.
     """
@@ -61,7 +49,7 @@ async def setup_robot():
     # to 0.02 s to allow whole pipeline execution before new frame arrives.
 
     client = ClientAsync()
-    client.DEFAULT_SLEEP = 0.01
+    client.DEFAULT_SLEEP = CONFIG.runtime.tdm_default_sleep
 
     node = await wait_for_available_node(client)
     await node.lock()
@@ -100,17 +88,19 @@ async def offline_loop(
     Generate the Map and Path for the robot.
     """
     map = map_handler.generate(
-        cell_resolution=MAP_CELL_RESOLUTION,
-        map_width=MAP_CELL_WIDTH,
-        map_height=MAP_CELL_HEIGHT,
         frame=undistorted_frame,
-        dilation_margin=MAP_DILATION_MARGIN,
+        cell_resolution=CONFIG.map.cell_resolution,
+        map_width=CONFIG.map.width,
+        map_height=CONFIG.map.height,
+        dilation_margin=CONFIG.map.dilation_margin,
     )
     if map is None:
         return None
     logger.info("Map Generated.")
 
-    path, explored, op_count = path_planner.plan(map=map, prune=PATH_PRUNE, lookahead_distance=PATH_LOOKAHEAD_DISTANCE)
+    path, explored, op_count = path_planner.plan(
+        map=map, prune=CONFIG.path_planning.prune, lookahead_distance=CONFIG.path_planning.lookahead_distance
+    )
     if path is None:
         return None
 
@@ -152,12 +142,12 @@ async def main():
     """
     await setup_logger()
     client, node = await setup_robot()
-    cam = cv2.VideoCapture(CAMERA_INDEX)
+    cam = cv2.VideoCapture(CONFIG.runtime.camera_index)
 
-    map_handler: MapHandler = MapHandler(map_tag_ids=MAP_TAG_IDS, robot_tag_id=ROBOT_TAG_ID)
-    path_planner: PathPlanner = PathPlanner()
-    path_follower: PathFollower = PathFollower()
-    local_avoider: LocalAvoider = LocalAvoider()
+    map_handler: MapHandler = MapHandler(CONFIG.map)
+    path_planner: PathPlanner = PathPlanner(CONFIG.path_planning)
+    path_follower: PathFollower = PathFollower(CONFIG.path_following)
+    local_avoider: LocalAvoider = LocalAvoider(CONFIG.local_avoidance)
     pose_estimator: PoseEstimator | None = None
     state_machine: StateMachine | None = None
 
@@ -195,7 +185,7 @@ async def main():
             camera_state: State | None = None
             if map is not None:
                 camera_state = map_handler.get_robot_state(
-                    robot_tag_id=ROBOT_TAG_ID, frame=undistorted_frame, warped=warped_frame
+                    robot_tag_id=CONFIG.map.robot_tag_id, frame=undistorted_frame, warped=warped_frame
                 )
                 robot_state = camera_state
             t_robot_pose = time.perf_counter() - t0
@@ -267,7 +257,7 @@ async def main():
                     logger.warning("Waiting for robot ArUco tag to initialise the pose estimator...")
                     await client.sleep(0)
                     continue
-                pose_estimator = PoseEstimator(init_state=camera_state)
+                pose_estimator = PoseEstimator(init_state=camera_state, cfg=CONFIG)
                 path_follower.setup(path)
                 state_machine = StateMachine(
                     map=map,
@@ -277,8 +267,9 @@ async def main():
                     pose_estimator=pose_estimator,
                     path_follower=path_follower,
                     local_avoider=local_avoider,
-                    prune=PATH_PRUNE,
-                    lookahead_distance=PATH_LOOKAHEAD_DISTANCE,
+                    prune=CONFIG.path_planning.prune,
+                    lookahead_distance=CONFIG.path_planning.lookahead_distance,
+                    cfg=CONFIG,
                 )
                 last_step_time = time.perf_counter()
                 continue
@@ -291,7 +282,7 @@ async def main():
             # dt = real elapsed time since the previous step (monotonic clock), clamped so a stall
             # (e.g. slow frame, map regen) doesn't make odometry teleport the particles
             now = time.perf_counter()
-            dt = min(now - last_step_time, MAX_DT)
+            dt = min(now - last_step_time, CONFIG.runtime.max_dt)
             last_step_time = now
 
             t0 = time.perf_counter()
@@ -306,7 +297,7 @@ async def main():
 
             # yield to tdmclient so node.v (prox, motor speeds) gets refreshed
             t0 = time.perf_counter()
-            await client.sleep(LOOP_SLEEP)
+            await client.sleep(CONFIG.runtime.loop_sleep)
             t_sleep = time.perf_counter() - t0
 
             t_total = time.perf_counter() - t_loop_start

@@ -1,3 +1,4 @@
+from config import CONFIG, AppConfig
 from data_types import Command, Map, Mode, Path, SensorData, State
 from local_avoidance import LocalAvoider
 from loguru import logger
@@ -6,12 +7,6 @@ from path_following import PathFollower
 from path_planning import PathPlanner
 from pose_estimation import PoseEstimator
 from utils import cm_to_cell_index
-
-COMMAND_STOP = Command(motor_left_speed=0, motor_right_speed=0, leds_top=(0, 0, 0))
-COMMAND_KIDNAPPED = Command(motor_left_speed=0, motor_right_speed=0, leds_top=(32, 0, 0))
-COMMAND_RESTART = Command(motor_left_speed=0, motor_right_speed=0, leds_top=(0, 0, 32))
-COMMAND_GOAL_REACHED = Command(motor_left_speed=0, motor_right_speed=0, leds_top=(0, 32, 0))
-COMMAND_ERROR = Command(motor_left_speed=0, motor_right_speed=0, leds_top=(32, 0, 32))
 
 
 class StateMachine:
@@ -28,27 +23,35 @@ class StateMachine:
         pose_estimator: PoseEstimator,
         path_follower: PathFollower,
         local_avoider: LocalAvoider,
-        prune: bool = True,
-        lookahead_distance: int = 5,
+        prune: bool | None = None,
+        lookahead_distance: int | None = None,
+        cfg: AppConfig = CONFIG,
     ) -> None:
         """
         Instantiate instance of State Machine for Robot Operation.
         The path follower must already be set up with the initial path.
         prune / lookahead_distance are forwarded to the path planner when re-planning after a kidnapping.
         """
+        self._cfg = cfg
         self._mode: Mode = Mode.PATH_FOLLOWING
         # control frame (x, y) cm; map.start_state is in grid cells, so start from the filter's estimate
         self._current_state: State = pose_estimator.get_estimate()
-        self._prune = prune
-        self._lookahead_distance = lookahead_distance
+        self._prune = cfg.path_planning.prune if prune is None else prune
+        self._lookahead_distance = cfg.path_planning.lookahead_distance if lookahead_distance is None else lookahead_distance
+
+        self._cmd_stop = Command(motor_left_speed=0, motor_right_speed=0, leds_top=cfg.state_machine.led_stop)
+        self._cmd_kidnapped = Command(motor_left_speed=0, motor_right_speed=0, leds_top=cfg.state_machine.led_kidnapped)
+        self._cmd_restart = Command(motor_left_speed=0, motor_right_speed=0, leds_top=cfg.state_machine.led_restart)
+        self._cmd_goal_reached = Command(motor_left_speed=0, motor_right_speed=0, leds_top=cfg.state_machine.led_goal_reached)
+        self._cmd_error = Command(motor_left_speed=0, motor_right_speed=0, leds_top=cfg.state_machine.led_error)
 
         self._map = map
         self._path = path
-        self._map_handler: MapHandler = map_handler
-        self._path_planner: PathPlanner = path_planner
-        self._path_follower: PathFollower = path_follower
-        self._pose_estimator: PoseEstimator = pose_estimator
-        self._local_avoider: LocalAvoider = local_avoider
+        self._map_handler = map_handler
+        self._path_planner = path_planner
+        self._path_follower = path_follower
+        self._pose_estimator = pose_estimator
+        self._local_avoider = local_avoider
 
     @property
     def mode(self) -> Mode:
@@ -89,13 +92,13 @@ class StateMachine:
 
         match self._mode:
             case Mode.KIDNAPPED:
-                return COMMAND_KIDNAPPED
+                return self._cmd_kidnapped
 
             case Mode.RESTART:
                 cam = sensor_data.pose_from_camera
                 if cam is None or cam.heading is None:
                     logger.debug("[MODE=RESTART] No Camera Pose (with heading) Available.")
-                    return COMMAND_KIDNAPPED
+                    return self._cmd_kidnapped
 
                 # robot was moved: re-initialise the particle cloud around the camera pose
                 self._pose_estimator.reset(cam)
@@ -110,13 +113,13 @@ class StateMachine:
                 if not path:
                     logger.error("[MODE=RESTART] Unable to generate Path.")
                     self._mode = Mode.ERROR
-                    return COMMAND_ERROR
+                    return self._cmd_error
 
                 self._path = path
                 self._path_follower.setup(path)
                 self._mode = Mode.PATH_FOLLOWING
                 logger.debug("[MODE=RESTART] Updated Robot to Path Following")
-                return COMMAND_RESTART
+                return self._cmd_restart
 
             case Mode.LOCAL_AVOIDANCE:
                 cmd = self._local_avoider.avoid(self._current_state, sensor_data)
@@ -130,15 +133,15 @@ class StateMachine:
                     if goal_reached:
                         logger.debug("[MODE=PATH_FOLLOWING] Goal Reached")
                         self._mode = Mode.GOAL_REACHED
-                        return COMMAND_GOAL_REACHED
+                        return self._cmd_goal_reached
                     logger.debug(f"[MODE=PATH_FOLLOWING] Following Path, cmd={cmd}")
                     return cmd
 
             case Mode.GOAL_REACHED:
-                return COMMAND_GOAL_REACHED
+                return self._cmd_goal_reached
 
             case Mode.ERROR:
-                return COMMAND_ERROR
+                return self._cmd_error
 
         logger.error("Unable to match Mode")
-        return COMMAND_ERROR
+        return self._cmd_error

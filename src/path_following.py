@@ -1,4 +1,5 @@
 import numpy as np
+from config import CONFIG, PathFollowingConfig
 from data_types import Command, Path, State
 from loguru import logger
 from utils import angle_diff
@@ -11,26 +12,18 @@ class PathFollower:
 
     def __init__(
         self,
-        lookahead_dist: float = 3.0,
-        goal_tolerance: float = 2.0,
-        heading_threshold: float = 2.0,
-        translational_speed: int = 150,
-        rotational_speed: int = 40,
+        cfg: PathFollowingConfig = CONFIG.path_following,
     ) -> None:
         """
         Instantiate Path Follower. Works in the control frame: positions (x, y) in cm (x east, y south),
         heading in degrees (0 = north, clockwise positive).
-
-        Args:
-         - lookahead_dist (cm): switch to the next waypoint once closer than this.
-         - goal_tolerance (cm): goal is reached once closer than this to the last waypoint.
-         - heading_threshold (deg): heading errors below this are treated as 0.
         """
-        self._lookahead_dist = lookahead_dist
-        self._goal_tolerance = goal_tolerance
-        self._heading_threshold = heading_threshold
-        self._translational_speed = translational_speed
-        self._rotational_speed = rotational_speed
+        self._cfg = cfg
+        self._lookahead_dist = cfg.lookahead_dist
+        self._goal_tolerance = cfg.goal_tolerance
+        self._heading_threshold = cfg.heading_threshold
+        self._translational_speed = cfg.translational_speed
+        self._rotational_speed = cfg.rotational_speed
         self._path: Path | None = None
         self._tgt_waypoint_idx: int = 0
 
@@ -98,7 +91,7 @@ class PathFollower:
         elif delta_pos < self._goal_tolerance and self._tgt_waypoint_idx == len(self._path.waypoints) - 1:
             return Command(), True
 
-        if abs(delta_heading) > 5:
+        if abs(delta_heading) > self._cfg.turn_threshold:
             turn = int(self._rotational_speed + abs(delta_heading) * turn_multiplier)
             d = 1 if delta_heading >= 0 else -1
             return Command(motor_left_speed=d * turn, motor_right_speed=-d * turn), False
