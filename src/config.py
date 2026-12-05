@@ -73,8 +73,8 @@ class MapConfig:
 @dataclass(frozen=True)
 class PathPlanningConfig:
     prune: bool
-    lookahead_distance: int
-    max_cost: float
+    max_prune_dist: int
+    max_prune_cost: float
     turning_weight: float
     movement_weight: float
     obstacle_weight: float

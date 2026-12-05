@@ -76,8 +76,8 @@ class PathPlanner:
         self,
         map: Map,
         prune: bool | None = None,
-        lookahead_distance: int | None = None,
-        max_cost: float | None = None,
+        max_prune_dist: int | None = None,
+        max_prune_cost: float | None = None,
     ) -> tuple[Path | None, set[Point], int]:
         """
         Run the A* search algorithm on the input Grid,
@@ -86,10 +86,10 @@ class PathPlanner:
         """
         if prune is None:
             prune = self._cfg.prune
-        if lookahead_distance is None:
-            lookahead_distance = self._cfg.lookahead_distance
-        if max_cost is None:
-            max_cost = self._cfg.max_cost
+        if max_prune_dist is None:
+            max_prune_dist = self._cfg.max_prune_dist
+        if max_prune_cost is None:
+            max_prune_cost = self._cfg.max_prune_cost
         start_cell = (int(round(map.start_state.position[0])), int(round(map.start_state.position[1])))
         goal_cell = (int(round(map.goal_state.position[0])), int(round(map.goal_state.position[1])))
         S: State = State(position=start_cell, heading=map.start_state.heading)
@@ -159,7 +159,7 @@ class PathPlanner:
 
             # Both branches return waypoints in the control frame, (x, y) cm
             if prune:
-                ideal_path = self._line_of_sight_pruning(map, ideal_path, lookahead_distance, max_cost)
+                ideal_path = self._line_of_sight_pruning(map, ideal_path, max_prune_dist, max_prune_cost)
             else:
                 ideal_path = self._convert_path_from_cells_to_points(ideal_path, map)
 
@@ -169,7 +169,7 @@ class PathPlanner:
             logger.info("Path planning could not find a solution.")
             return None, explored, operation_count
 
-    def _bresenham_line(self, a: Point, b: Point) -> Path:
+    def _bresenham_line(self, from_pos: Point, to_point: Point) -> Path:
         """
         Given two Point coordinates, use the Bresenham algorithm to
         determine the straight-line Path from one to another
@@ -179,37 +179,37 @@ class PathPlanner:
          - b: ending coordinate
         """
         line: list[Point] = []
-        dx = abs(a[0] - b[0])
-        sx = 1 if (a[0] < b[0]) else -1
-        dy = -abs(a[1] - b[1])
-        sy = 1 if (a[1] < b[1]) else -1
+        dx = abs(from_pos[0] - to_point[0])
+        sx = 1 if (from_pos[0] < to_point[0]) else -1
+        dy = -abs(from_pos[1] - to_point[1])
+        sy = 1 if (from_pos[1] < to_point[1]) else -1
         error = dx + dy
 
-        x, y = a[0], a[1]
+        x, y = from_pos[0], from_pos[1]
         while True:
             line.append((x, y))
             e2 = 2 * error
             if e2 >= dy:
-                if x == b[0]:
+                if x == to_point[0]:
                     break
                 error += dy
                 x += sx
             if e2 <= dx:
-                if y == b[1]:
+                if y == to_point[1]:
                     break
                 error += dx
                 y += sy
 
         return Path(waypoints=line)
 
-    def _line_of_sight_pruning(self, map: Map, path: Path, lookahead_distance: int, max_cost: float) -> Path:
+    def _line_of_sight_pruning(self, map: Map, path: Path, max_prune_dist: int, max_prune_cost: float) -> Path:
         """
         Line-of-sight pruning determines what points in the Path can be skipped entirlely for a smaller Path -
         for each point we see what the farthest point that we can see without any obstacles is,
         and skip any points in between.
 
-        lookahead_distance: looks "n" waypoints into the future.
-        max_cost: minimum defined threshold to evaluate terrain as candidate
+        max_prune_dist: looks "n" waypoints into the future.
+        max_prune_cost: minimum defined threshold to evaluate terrain as candidate
         """
         pruned_points: list[Point] = [path.waypoints[0]]
 
@@ -218,12 +218,12 @@ class PathPlanner:
         while i < len(path.waypoints) - 1:
             waypoint = path.waypoints[i]
 
-            best_j = i + 2 + lookahead_distance
-            for j in range(i + 2, min(len(path.waypoints), i + 3 + lookahead_distance)):
+            best_j = i + 2 + max_prune_dist
+            for j in range(i + 2, min(len(path.waypoints), i + 3 + max_prune_dist)):
                 line = self._bresenham_line(waypoint, path.waypoints[j])
                 collision = False
                 for p in line.waypoints:
-                    if map.grid is not None and map.grid[p[0]][p[1]] > max_cost:
+                    if map.grid is not None and map.grid[p[0]][p[1]] > max_prune_cost:
                         collision = True
                         break
 
