@@ -9,7 +9,7 @@ class Path_Ray:
     def __init__(self, from_pos: Point, to_pos: Point, lookahead_dist: float) -> None:
         """
         Instantiate a path ray from one point to another, including the lookahead ray
-        placed a set lookahead distance before the end point.
+        placed a set lookahead distance before the endpoint.
         """
         self.o = np.array(from_pos, dtype=float)
         self.v = np.array([to_pos[0] - from_pos[0], to_pos[1] - from_pos[1]], dtype=float)
@@ -21,9 +21,6 @@ class Path_Ray:
         self.lookahead_o = np.array(to_pos, dtype=float) - lookahead_dist * self.v
         self.lookahead_v = np.array([-self.v[1], self.v[0]], dtype=float)
 
-        self._state_sign = self._cross_sign(from_pos)
-        self._tracking_goal = False
-
     def _cross_sign(self, ref_pos: Point) -> int:
         """
         Given a reference point, find the sign of the cross product between the lookahead vector
@@ -33,6 +30,7 @@ class Path_Ray:
         ref_vector = np.array([ref_pos[0] - self.lookahead_o[0], ref_pos[1] - self.lookahead_o[1]])
         # Calculate cross product
         cross = ref_vector[0] * self.lookahead_v[1] + ref_vector[1] * self.lookahead_v[0]
+        print(cross)
         if cross > 0:
             cross = 1
         elif cross < 0:
@@ -43,7 +41,7 @@ class Path_Ray:
         """
         Determine if the reference point has passed the lookahead line.
         """
-        return self._cross_sign(ref_pos) != self._state_sign
+        return self._cross_sign(ref_pos) <= 0
 
 
 class PathFollower:
@@ -67,6 +65,7 @@ class PathFollower:
         self._rotational_speed = cfg.rotational_speed
         self._path: Path | None = None
         self._tgt_waypoint_idx: int = 0
+        self._tracking_goal = False
 
     def setup(self, path: Path) -> None:
         """
@@ -107,9 +106,9 @@ class PathFollower:
             self._tgt_waypoint_idx = -1
             return True
         self._tgt_waypoint_idx += 1
-        self._tgt_path_ray = Path_Ray(self._path.waypoints[self._tgt_waypoint_idx], 
-                                      self._path.waypoints[self._tgt_waypoint_idx + 1], 
-                                      self._lookahead_dist)
+        self._tgt_path_ray = Path_Ray(
+            self._path.waypoints[self._tgt_waypoint_idx], self._path.waypoints[self._tgt_waypoint_idx + 1], self._lookahead_dist
+        )
         logger.info(f"New target index: {self._tgt_waypoint_idx}")
         return False
 

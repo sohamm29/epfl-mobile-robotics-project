@@ -2,8 +2,7 @@
 
 - [X] Setup Map and Environment at Paul's
 - [X] Calibrate and Fix Camera
-
-- [] Test HSV Colour Maps
+- [X] Test HSV Colour Maps
 - [] Test Path following
 - [] Test Camera Covering
 - [] Test Kidnapping
@@ -14,6 +13,6 @@
 - [] Make local_avoidance.py readable
 - [] Improve Path Following
 
-- [] Document in docs/ all code aspects
+- [] Document in docs/ all features, simple language
 - [] Cleanup function and variable names
-- [] Consolidate Documentation within report.ipynb + explain how to run code.
+- [] Consolidate Documentation within report.ipynb with explanation on how to run and operate code.
