@@ -1,5 +1,7 @@
-from config import CONFIG, LocalAvoidanceConfig
-from data_types import Command, SensorData
+from loguru import logger
+
+from src.config import CONFIG, LocalAvoidanceConfig
+from src.data_types import AvoidanceStages, Command, ObstacleSide, SensorData, State
 
 
 class LocalAvoider:
@@ -12,117 +14,95 @@ class LocalAvoider:
         Instantiate all required variables.
         """
         self._cfg = cfg
-        self._debug = cfg.debug
+        self._go_forward_duration = cfg.go_forward_duration
+        self._num_forward_sensors = cfg.num_forward_sensors
+        self._go_forward_remaining_dt = 0.0
+        self._phase = AvoidanceStages.IDLE
+        self._side = ObstacleSide.NONE
 
-        self._forward_duration = cfg.forward_duration
-        self._forward_remaining = 0.0
-        self._phase = 0
-        self._side = 0
+    def _detect_proximity_with_threshold(self, prox_horizontal: list[int], thresholds: list[int]) -> bool | None:
+        """
+        Returns true if prox_horizontal detected values greater than respective threshold per sensor.
+        """
+
+        frontal_sensors = prox_horizontal[0 : self._num_forward_sensors]
+
+        if len(frontal_sensors) != len(thresholds):
+            logger.error(f"Threshold size = {len(thresholds)} is different to Num of Frontal Sensors = {len(frontal_sensors)}")
+            return None
+
+        triggered = [x > y for x, y in zip(frontal_sensors, thresholds, strict=False)]
+        logger.debug(f"Triggered={triggered}")
+        return any(triggered)
 
     def should_activate(self, data: SensorData) -> bool:
         """
         Returns true if avoidance should be active, and false if no longer necessary
         """
 
-        if (
-            data.prox_horizontal[0] > 0
-            or data.prox_horizontal[1] > 0
-            or data.prox_horizontal[2] > 0
-            or data.prox_horizontal[3] > 0
-            or data.prox_horizontal[4] > 0
+        if self._phase != AvoidanceStages.IDLE:
+            return True
+
+        if self._detect_proximity_with_threshold(
+            prox_horizontal=data.prox_horizontal, thresholds=self._cfg.thresholds_activation
         ):
-            self._forward_remaining = self._forward_duration
-
+            self._go_forward_remaining_dt = self._go_forward_duration
             return True
 
-        elif self._forward_remaining > 0:
-            return True
+        return self._go_forward_remaining_dt > 0
 
-        else:
-            return False
-
-    def avoid(self, current_state, data: SensorData) -> Command:
+    def avoid(self, current_state: State, data: SensorData) -> Command:
         """
         Function is responsible of issuing command given current State and Sensor Readings.
         """
         command = Command()
+        frontal_sensors = data.prox_horizontal[0 : self._cfg.num_forward_sensors]
 
-        if self._phase == 0:
-            if (
-                data.prox_horizontal[0] > self._cfg.trigger_threshold
-                or data.prox_horizontal[1] > self._cfg.trigger_threshold
-                or data.prox_horizontal[2] > self._cfg.trigger_threshold
-                or data.prox_horizontal[3] > self._cfg.trigger_threshold
-                or data.prox_horizontal[4] > self._cfg.trigger_threshold
-            ):
-                if data.prox_horizontal[4] > data.prox_horizontal[0]:
-                    self._side = 4
-
-                else:
-                    self._side = 0
-
-                self._phase = 1
-
-        if self._phase == 1:
-            if (
-                data.prox_horizontal[0] >= self._cfg.reverse_thresholds[0]
-                or data.prox_horizontal[1] >= self._cfg.reverse_thresholds[1]
-                or data.prox_horizontal[2] >= self._cfg.reverse_thresholds[2]
-                or data.prox_horizontal[3] >= self._cfg.reverse_thresholds[3]
-                or data.prox_horizontal[4] >= self._cfg.reverse_thresholds[4]
-            ):
-                command.motor_left_speed = self._cfg.reverse_speed
-                command.motor_right_speed = self._cfg.reverse_speed
-
-                return command
-
-            else:
-                self._phase = 2
-
-        if self._phase == 2:
-            if data.prox_horizontal[self._side] != 0:
-                if self._side == 4:
-                    command.motor_left_speed = -self._cfg.turn_speed
-                    command.motor_right_speed = self._cfg.turn_speed
-
-                else:
-                    command.motor_left_speed = self._cfg.turn_speed
-                    command.motor_right_speed = -self._cfg.turn_speed
-
-                return command
-
-            else:
-                self._phase = 0
-                self._forward_remaining = self._forward_duration
-
-        if (
-            data.prox_horizontal[0] > 0
-            or data.prox_horizontal[1] > 0
-            or data.prox_horizontal[2] > 0
-            or data.prox_horizontal[3] > 0
-            or data.prox_horizontal[4] > 0
+        # gentle, scale based avoidance
+        if self._detect_proximity_with_threshold(
+            prox_horizontal=data.prox_horizontal, thresholds=self._cfg.thresholds_activation
         ):
-            w_l = self._cfg.w_l
-            w_r = self._cfg.w_r
+            y_l, y_r = data.motor_speeds[0], data.motor_speeds[1]
+            scale = self._cfg.sensor_scale
 
-            sensor_scale = self._cfg.sensor_scale
+            for val, w_l, w_r in zip(frontal_sensors, self._cfg.w_l, self._cfg.w_r, strict=False):
+                scaled = val // scale
+                y_l += scaled * w_l
+                y_r += scaled * w_r
 
-            y = [data.motor_speeds[0], data.motor_speeds[1]]
-            x = [0, 0, 0, 0, 0]
+            command.motor_left_speed = y_l
+            command.motor_right_speed = y_r
 
-            for i in range(len(x)):
-                x[i] = data.prox_horizontal[i] // sensor_scale
-
-                y[0] = y[0] + x[i] * w_l[i]
-                y[1] = y[1] + x[i] * w_r[i]
-
-            command.motor_left_speed = y[0]
-            command.motor_right_speed = y[1]
-
+        # Post-avoidance forward clear timer
         elif self._forward_remaining > 0:
             command.motor_left_speed = self._cfg.forward_speed
             command.motor_right_speed = self._cfg.forward_speed
+            self._forward_remaining = max(0.0, self._forward_remaining - data.dt)
 
-            self._forward_remaining -= data.dt
+        # if robot is too close to the obstacle, it will transition to reversing
+        if self._phase == AvoidanceStages.IDLE:
+            if self._detect_proximity_with_threshold(prox_horizontal=frontal_sensors, thresholds=self._cfg.thresholds_trigger):
+                self._side = ObstacleSide.RIGHT if frontal_sensors[4] > frontal_sensors[0] else ObstacleSide.LEFT
+                self._phase = AvoidanceStages.REVERSING
+
+        # if in reversing make robot go back, and then transition to turning
+        if self._phase == AvoidanceStages.REVERSING:
+            if self._detect_proximity_with_threshold(prox_horizontal=frontal_sensors, thresholds=self._cfg.thresholds_reverse):
+                command.motor_left_speed = self._cfg.reverse_speed
+                command.motor_right_speed = self._cfg.reverse_speed
+                return command
+            else:
+                self._phase = AvoidanceStages.TURNING
+
+        # using information on which side of the obstacle the robot is, give it specific turning instructions
+        if self._phase == AvoidanceStages.TURNING:
+            if frontal_sensors[self._side] != 0:
+                direction = -1 if self._side == ObstacleSide.RIGHT else 1
+                command.motor_left_speed = direction * self._cfg.turn_speed
+                command.motor_right_speed = -direction * self._cfg.turn_speed
+                return command
+
+            self._phase = AvoidanceStages.IDLE
+            self._go_forward_remaining_dt = self._go_forward_duration
 
         return command

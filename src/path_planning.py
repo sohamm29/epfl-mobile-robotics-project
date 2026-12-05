@@ -3,11 +3,12 @@ from time import perf_counter
 
 import cv2
 import numpy as np
-from config import CONFIG, PathPlanningConfig
-from data_types import Map, Path, Point, State
 from loguru import logger
-from utils import angle_diff, cell_to_cm, cm_to_cell
-from visualizer import grid_to_image, to_px
+
+from src.config import CONFIG, PathPlanningConfig
+from src.data_types import Map, Path, Point, State
+from src.utils import angle_diff, cell_to_cm, cm_to_cell
+from src.visualizer import grid_to_image, to_px
 
 
 class PathPlanner:

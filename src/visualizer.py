@@ -1,6 +1,7 @@
 import cv2
 import numpy as np
-from config import CONFIG
+
+from src.config import CONFIG
 
 
 def to_px(row: float, col: float, scale: float) -> tuple[int, int]:

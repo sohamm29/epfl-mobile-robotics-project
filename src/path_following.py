@@ -1,8 +1,9 @@
 import numpy as np
-from config import CONFIG, PathFollowingConfig
-from data_types import Command, Path, State
 from loguru import logger
-from utils import angle_diff
+
+from src.config import CONFIG, PathFollowingConfig
+from src.data_types import Command, Path, State
+from src.utils import angle_diff
 
 # class Path_Ray:
 #     def __init__(self, from_pos: Point, to_pos: Point, lookahead_dist: float) -> None:

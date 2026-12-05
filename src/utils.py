@@ -2,8 +2,9 @@ from typing import Any
 
 import cv2
 import numpy as np
-from config import CONFIG
-from data_types import ArucoTag, Command, Point, SensorData, State
+
+from src.config import CONFIG
+from src.data_types import ArucoTag, Command, Point, SensorData, State
 
 # Coordinate frames
 #  - Control frame (pose estimator, path follower, camera poses, path waypoints):

@@ -93,13 +93,14 @@ class PathFollowingConfig:
 
 @dataclass(frozen=True)
 class LocalAvoidanceConfig:
-    debug: bool
-    forward_duration: float
+    num_forward_sensors: int
+    go_forward_duration: float
+    thresholds_activation: list[int]
+    thresholds_trigger: list[int]
+    thresholds_reverse: list[int]
     forward_speed: int
     reverse_speed: int
     turn_speed: int
-    trigger_threshold: int
-    reverse_thresholds: list[int]
     w_l: list[int]
     w_r: list[int]
     sensor_scale: int

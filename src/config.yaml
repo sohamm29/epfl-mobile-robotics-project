@@ -1,6 +1,6 @@
 # Runtime and main loop configuration
 runtime:
-  debug: false
+  debug: true
   camera_index: 1
   loop_sleep: 0.01              # s, extra yield per control step (camera read already takes ~33 ms)
   max_dt: 0.3                   # s, clamp on measured dt fed to odometry
@@ -21,7 +21,7 @@ map:
   px_per_cell: 20               # warped image pixels per cell
   display_px_per_cell: 10       # display image pixels per cell
   obstacle_detection_noise_threshold: 50
-  
+
   # Note openCV scales are H: 0 - 180, S: 0 - 255, V: 0 - 255
   hsv: # Bounding of Colour Space for object detection
     tree:
@@ -37,8 +37,8 @@ map:
 # Global path planning (path_planning.py)
 path_planning:
   prune: true
-  max_prune_dist: 15            # max number of indices the software can skip ahead when pruning 
-  max_prune_cost: 1.0           # while iterating to find next waypoint, if shortcut has cost greater than 
+  max_prune_dist: 15            # max number of indices the software can skip ahead when pruning
+  max_prune_cost: 1.0           # while iterating to find next waypoint, if shortcut has cost greater than
                                 # this it will terminate the search (acts as a cutoff)
   turning_weight: 0.0277        # A* heuristic penalty for turning (5/180)
   movement_weight: 1.0          # A* heuristic penalty for translation
@@ -54,13 +54,14 @@ path_following:
 
 # Local obstacle avoidance (local_avoidance.py)
 local_avoidance:
-  debug: false
-  forward_duration: 3.0
+  num_forward_sensors: 5        # how many frontal proximity sensor we have
+  go_forward_duration: 3.0      # seconds, will go forward for these many
+  thresholds_activation: [400, 400, 400, 400, 400]                # threshold for activation of local_avoidance
+  thresholds_trigger: [4000, 4000, 4000, 4000, 4000]    # threshold for triggering local avoidance
+  thresholds_reverse: [2500, 3500, 4000, 3500, 2500]    # threshold for reverse detection
   forward_speed: 150
   reverse_speed: -50
   turn_speed: 50
-  trigger_threshold: 4000
-  reverse_thresholds: [2500, 3500, 4000, 3500, 2500]
   w_l: [5, 5, 0, -5, -5]
   w_r: [-5, -5, 0, 10, 5]
   sensor_scale: 1000
@@ -70,17 +71,17 @@ calibration:
   v_coef: 0.0293                # cm/s/unit
   w_coef: 0.1781                # deg/s/unit
   img_count: 20                 # number of images required for camera calibration calculation
-  camera_index: 1               
+  camera_index: 1
   squares_x: 5                  # number of squares along x-axis of ChAruco Board
   squares_y: 7                  # number of squares along y-axis of ChAruco Board
-  window_width: 1080            # pixels 
+  window_width: 1080            # pixels
   window_height: 720            # pixels
   square_length: 2.5            # Square side length (in cm)
   marker_length: 1.8            # ArUco marker side length (in cm)
 
 # Particle filter (pose_estimation.py)
 particle_filter:
-  n_particles: 500              
+  n_particles: 500
   init_pos_std_cm: 1.0          # spread of the cloud around a known pose
   init_heading_std_deg: 3.0
   v_scale_std: 0.04             # per-particle distance error (odometry tests, ~4%)

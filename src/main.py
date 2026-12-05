@@ -5,17 +5,18 @@ import time
 import cv2
 import numpy as np
 import visualizer
-from config import CONFIG
-from data_types import Command, Map, Mode, Path, State
-from local_avoidance import LocalAvoider
 from loguru import logger
-from map_handler import MapHandler
-from path_following import PathFollower
-from path_planning import PathPlanner
-from pose_estimation import PoseEstimator
-from state_machine import StateMachine
 from tdmclient import ClientAsync
-from utils import apply_command, read_sensor_data
+
+from src.config import CONFIG
+from src.data_types import Command, Map, Mode, Path, State
+from src.local_avoidance import LocalAvoider
+from src.map_handler import MapHandler
+from src.path_following import PathFollower
+from src.path_planning import PathPlanner
+from src.pose_estimation import PoseEstimator
+from src.state_machine import StateMachine
+from src.utils import apply_command, read_sensor_data
 
 
 async def setup_logger():
@@ -99,7 +100,7 @@ async def offline_loop(
     logger.info("Map Generated.")
 
     path, explored, op_count = path_planner.plan(
-        map=map, prune=CONFIG.path_planning.prune, lookahead_distance=CONFIG.path_planning.lookahead_distance
+        map=map, prune=CONFIG.path_planning.prune, max_prune_dist=CONFIG.path_planning.max_prune_dist
     )
     if path is None:
         return None
@@ -254,7 +255,7 @@ async def main():
                     path_follower=path_follower,
                     local_avoider=local_avoider,
                     prune=CONFIG.path_planning.prune,
-                    lookahead_distance=CONFIG.path_planning.lookahead_distance,
+                    lookahead_distance=CONFIG.path_planning.max_prune_dist,
                     cfg=CONFIG,
                 )
                 last_step_time = time.perf_counter()

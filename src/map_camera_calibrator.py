@@ -4,8 +4,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 import yaml
-from config import CONFIG, CONFIG_PATH, CalibrationConfig
 from loguru import logger
+
+from src.config import CONFIG, CONFIG_PATH, CalibrationConfig
 
 
 class MapCameraCalibrator:
