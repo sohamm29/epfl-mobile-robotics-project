@@ -107,7 +107,9 @@ class PathFollower:
             self._tgt_waypoint_idx = -1
             return True
         self._tgt_waypoint_idx += 1
-        self._tgt_path_ray = Path_Ray(self._path.waypoints[i], self._path.waypoints[i + 1], self._lookahead_dist)
+        self._tgt_path_ray = Path_Ray(self._path.waypoints[self._tgt_waypoint_idx], 
+                                      self._path.waypoints[self._tgt_waypoint_idx + 1], 
+                                      self._lookahead_dist)
         logger.info(f"New target index: {self._tgt_waypoint_idx}")
         return False
 
