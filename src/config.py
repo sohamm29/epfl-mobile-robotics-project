@@ -111,6 +111,8 @@ class CalibrationConfig:
     w_coef: float
     img_count: int
     camera_index: int
+    window_width: int
+    window_height: int
     squares_x: int
     squares_y: int
     square_length: float

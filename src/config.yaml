@@ -24,11 +24,11 @@ map:
   # Note openCV scales are H: 0 - 180, S: 0 - 255, V: 0 - 255
   hsv:
     tree:
-      low: [40, 100, 50]
-      high: [80, 155, 120]
+      low: [40, 150, 50]
+      high: [80, 195, 120]
     fire:
-      low: [0, 160, 130]
-      high: [8, 170, 150]
+      low: [165, 140, 165]
+      high: [185, 170, 175]
     robot:
       low: [0, 0, 200]
       high: [179, 55, 255]
@@ -43,7 +43,7 @@ path_planning:
 
 # Path following controller (path_following.py)
 path_following:
-  lookahead_dist: 3.0           # cm, switch to next waypoint once closer than this
+  lookahead_dist: 10.0           # cm, switch to next waypoint once closer than this
   goal_tolerance: 2.0           # cm, goal is reached once closer than this to the last waypoint
   heading_threshold: 2.0        # deg, heading errors below this are treated as 0
   turn_threshold: 5.0           # deg, turn in place when heading error exceeds this
@@ -71,6 +71,8 @@ calibration:
   camera_index: 1
   squares_x: 5
   squares_y: 7
+  window_width: 1080
+  window_height: 720
   square_length: 2.5            # Square side length (in cm)
   marker_length: 1.8            # ArUco marker side length (in cm)
 
@@ -121,20 +123,20 @@ visualizer:
 
 # Accounting for lens distortion for more accurate data representations
 camera_calibration:
-  size: [1280, 720]
+  size: [640, 480]
   camera_matrix:
-  - - 1475.6785095974315
+  - - 692.6568765236208
     - 0.0
-    - 598.0197353007258
+    - 319.91949892412066
   - - 0.0
-    - 1499.123562764951
-    - 331.19572044702903
+    - 694.1805176225636
+    - 252.89948216998525
   - - 0.0
     - 0.0
     - 1.0
   dist_coeff:
-  - - 1.2746203568511476
-    - -10.695454856753779
-    - -0.008053255419122078
-    - -0.02406341266102121
-    - 33.025366758892744
+  - - 0.18398335282157718
+    - -1.0754512733379067
+    - 0.0041216410042196686
+    - -0.002221833070427602
+    - 2.204851441327857

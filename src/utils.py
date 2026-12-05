@@ -86,7 +86,7 @@ def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> list[ArucoTag] | Non
             )
         )
 
-    return output
+    return output, tags, ids
 
 
 def wrap_angle(a: np.ndarray) -> np.ndarray:

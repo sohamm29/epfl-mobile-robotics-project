@@ -80,8 +80,9 @@ class MapCameraCalibrator:
         else:
             i = 0
             cam = cv2.VideoCapture(self._cfg.camera_index)
-            cv2.namedWindow("test")
-            p = Path("temp/")
+            cv2.namedWindow("test", cv2.WINDOW_NORMAL)
+            cv2.resizeWindow("test", self._cfg.window_width, self._cfg.window_height)
+            p = Path(__file__).parent.resolve() / "temp"
             p.mkdir(parents=True, exist_ok=True)
 
             print("Begin charuco calibration")

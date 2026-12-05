@@ -171,8 +171,8 @@ async def main():
 
             # undistort the map with the camera calibration matrix
             t0 = time.perf_counter()
-            # undistorted_frame = map_handler.undistort(frame)
-            undistorted_frame = frame
+            undistorted_frame = map_handler.undistort(frame)
+            # undistorted_frame = frame
             t_undistort = time.perf_counter() - t0
             # undistorted_frame = frame
 
@@ -221,7 +221,7 @@ async def main():
                     map_handler=map_handler, undistorted_frame=undistorted_frame, path_planner=path_planner
                 )
                 t_offline = time.perf_counter() - t0
-                logger.info(f"[TIMING] offline_loop took {t_offline * 1000:.1f} ms")
+                logger.debug(f"[TIMING] offline_loop took {t_offline * 1000:.1f} ms")
                 if result is None:
                     logger.warning("Map generation / path planning failed, press 'm' to retry.")
                 else:
@@ -240,7 +240,7 @@ async def main():
                 t_total = time.perf_counter() - t_loop_start
                 frame_idx += 1
                 if frame_idx % 10 == 0 or t_total > 0.05:
-                    logger.info(
+                    logger.debug(
                         f"[TIMING #{frame_idx} pre-map] total={t_total*1000:.1f}ms | "
                         f"cam={t_cam*1000:.1f}ms undist={t_undistort*1000:.1f}ms "
                         f"vis={t_vis*1000:.1f}ms waitKey={t_waitkey*1000:.1f}ms tdm={t_tdm*1000:.1f}ms "
@@ -304,7 +304,7 @@ async def main():
             t_total = time.perf_counter() - t_loop_start
             frame_idx += 1
             if frame_idx % 10 == 0 or t_total > 0.05:
-                logger.info(
+                logger.debug(
                     f"[TIMING #{frame_idx} online] total={t_total*1000:.1f}ms | "
                     f"cam={t_cam*1000:.1f}ms undist={t_undistort*1000:.1f}ms warp={t_warp*1000:.1f}ms "
                     f"pose={t_robot_pose*1000:.1f}ms vis={t_vis*1000:.1f}ms waitKey={t_waitkey*1000:.1f}ms "

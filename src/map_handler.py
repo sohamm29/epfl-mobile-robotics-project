@@ -15,8 +15,11 @@ class MapHandler:
         Also handles the interaction with the camera, and image processing.
         """
         self._cfg = cfg
+
         self._map_tag_ids = cfg.map_tag_ids
         self._robot_tag_id = cfg.robot_tag_id
+        self._map_corners_ids = None, None
+
         self._map: Map = Map()
         self._transform_matrix: np.ndarray | None = None
         self._warped_size: tuple[int, int] = (0, 0)
@@ -38,7 +41,7 @@ class MapHandler:
         Within the image, locate the 4 corner aruco tags to get orientation,
         and spacing details of the map.
         """
-        detected_tags = get_aruco_tag(image=image, tag_ids=self._map_tag_ids)
+        detected_tags, corners, ids = get_aruco_tag(image=image, tag_ids=self._map_tag_ids)
 
         if not detected_tags:
             logger.error(f"Unable to detect Map tags given= {self._map_tag_ids}")
@@ -48,6 +51,7 @@ class MapHandler:
             logger.error(f"Detected tags ({[elem.tid for elem in detected_tags]}) less than 4 = {len(detected_tags)}")
             return []
 
+        self._map_corners_ids = corners, ids
         tags = {tag.tid: tag for tag in detected_tags}
         if not all(i in tags for i in range(4)):
             return []
@@ -266,10 +270,7 @@ class MapHandler:
     def annotate_tags(self, frame: np.ndarray) -> np.ndarray:
         """Return a copy of the camera frame with all detected ArUco tags drawn on it."""
         image = frame.copy()
-        corners, ids, _ = self._detector.detectMarkers(frame)
-        logger.debug(f"Detected markers: {None if ids is None else ids.flatten().tolist()}")
-        if ids is not None:
-            cv2.aruco.drawDetectedMarkers(image, corners, ids)
+        cv2.aruco.drawDetectedMarkers(image, self._map_corners_ids[0], self._map_corners_ids[1])
         return image
 
     def undistort(self, frame: np.ndarray) -> np.ndarray:
@@ -308,7 +309,7 @@ class MapHandler:
             logger.error("Map perspective transform is not initialized. Call generate() first.")
             return None
 
-        robot_tags = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
+        robot_tags, _, _ = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
 
         if not robot_tags:
             px = self._find_blob_center(warped, self._cfg.robot_hsv.low, self._cfg.robot_hsv.high)
