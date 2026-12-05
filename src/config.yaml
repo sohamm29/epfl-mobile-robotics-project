@@ -12,8 +12,8 @@ map:
   map_tag_ids: [0, 1, 2, 3]
   robot_tag_id: 4
   cell_resolution: 2            # cell width/height in cm
-  width: 75                  # physical map width in cm
-  height: 57                   # physical map height in cm
+  width: 120                 # physical map width in cm
+  height: 114                   # physical map height in cm
   dilation_margin: 6            # obstacle dilation margin in grid cells
   padding_cells: 1              # border of obstacle cells added around the grid
   px_per_cell: 20               # warped image pixels per cell
@@ -43,18 +43,18 @@ path_planning:
 
 # Path following controller (path_following.py)
 path_following:
-  lookahead_dist: 10.0           # cm, switch to next waypoint once closer than this
+  lookahead_dist: 5.0           # cm, switch to next waypoint once closer than this
   goal_tolerance: 2.0           # cm, goal is reached once closer than this to the last waypoint
   heading_threshold: 2.0        # deg, heading errors below this are treated as 0
   turn_threshold: 5.0           # deg, turn in place when heading error exceeds this
-  translational_speed: 150
+  translational_speed: 200
   rotational_speed: 40
 
 # Local obstacle avoidance (local_avoidance.py)
 local_avoidance:
   debug: false
   forward_duration: 3.0
-  forward_speed: 100
+  forward_speed: 150
   reverse_speed: -50
   turn_speed: 50
   trigger_threshold: 4000
