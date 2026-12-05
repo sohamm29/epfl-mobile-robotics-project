@@ -2,7 +2,8 @@
 
 - [X] Setup Map and Environment at Paul's
 - [X] Calibrate and Fix Camera
-- [X] Test HSV Colour Maps
+
+- [] Test HSV Colour Maps
 - [] Test Path following
 - [] Test Camera Covering
 - [] Test Kidnapping
@@ -14,4 +15,5 @@
 - [] Improve Path Following
 
 - [] Document in docs/ all code aspects
+- [] Cleanup function and variable names
 - [] Consolidate Documentation within report.ipynb + explain how to run code.

@@ -1,3 +1,5 @@
+from typing import Any
+
 import cv2
 import numpy as np
 from config import CONFIG
@@ -44,7 +46,7 @@ _ARUCO_DETECTOR = cv2.aruco.ArucoDetector(
 )
 
 
-def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> list[ArucoTag] | None:
+def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> tuple[list[ArucoTag], Any, Any] | None:
     """
     Given a aruco tag_id, return information on the tag's state (position, heading).
     Useful to get information on Robot's actual position.
