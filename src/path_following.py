@@ -22,6 +22,7 @@ class Path_Ray:
         self.lookahead_v = np.array([-self.v[1], self.v[0]], dtype=float)
 
         self._state_sign = self._cross_sign(from_pos)
+        self._tracking_goal = False
 
     def _cross_sign(self, ref_pos: Point) -> int:
         """
@@ -103,23 +104,11 @@ class PathFollower:
         """
         logger.info("Switching to next target")
         if self._tgt_waypoint_idx >= len(self._path.waypoints) - 2:
-            self._tgt_waypoint_idx = len(self._path.waypoints) - 1
+            self._tgt_waypoint_idx = -1
             return True
         self._tgt_waypoint_idx += 1
-
-        i = self._tgt_waypoint_idx
         self._tgt_path_ray = Path_Ray(self._path.waypoints[i], self._path.waypoints[i + 1], self._lookahead_dist)
-
-        # Keep iterating through lookahead points that have already been crossed (in case more than one
-        # point has been passed in one go)
-        while self._tgt_path_ray.crossed_line(current_state.position):
-            if i >= len(self._path.waypoints) - 1:
-                return True
-            i += 1
-            self._tgt_path_ray = Path_Ray(self._path.waypoints[i], self._path.waypoints[i + 1], self._lookahead_dist)
-        self._tgt_waypoint_idx = i
-        logger.info(f"New target index: {i}")
-
+        logger.info(f"New target index: {self._tgt_waypoint_idx}")
         return False
 
     def _state_delta(self, current_state: State) -> tuple[float, float]:
@@ -161,16 +150,13 @@ class PathFollower:
         #     return self.next(current_state=current_state, dt=dt)
         # elif delta_pos < self._goal_tolerance and self._tgt_waypoint_idx == len(self._path.waypoints) - 1:
         #     return Command(), True
-        if self._tgt_path_ray.crossed_line(current_state.position):
-            goal_reached = self._update_lookahead(current_state=current_state)
-            if goal_reached:
-                # If the lookahead point is just the goal, we cannot skip ahead to the point after
-                # and must continue tracking to it
-                # even after passing the lookahead ray. This means not doing anything special in this section.
-                pass
-            else:
-                self.next(current_state=current_state, dt=dt)
+        if not self._tracking_goal and self._tgt_path_ray.crossed_line(current_state.position):
+            self._tracking_goal = self._update_lookahead(current_state=current_state)
+            return self.next(current_state=current_state, dt=dt)
+        elif self._tracking_goal and delta_pos < self._goal_tolerance:
+            return Command(), True
 
+        # Determine how the robot should move towards the target point
         if abs(delta_heading) > self._cfg.turn_threshold:
             turn = int(self._rotational_speed + abs(delta_heading) * turn_multiplier)
             d = 1 if delta_heading >= 0 else -1
