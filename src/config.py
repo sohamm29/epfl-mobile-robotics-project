@@ -10,6 +10,7 @@ CONFIG_PATH = Path(__file__).with_name("config.yaml")
 @dataclass(frozen=True)
 class RuntimeConfig:
     debug: bool
+    is_linux: bool
     camera_index: int
     loop_sleep: float
     max_dt: float
@@ -82,13 +83,47 @@ class PathPlanningConfig:
 
 
 @dataclass(frozen=True)
+class PIDControlConfig:
+    Kp: float
+    Ki: float
+    Kd: float
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "PIDControlConfig":
+        return cls(
+            Kp=float(d["Kp"]),
+            Ki=float(d["Ki"]),
+            Kd=float(d["Kd"]),
+        )
+
+
+@dataclass(frozen=True)
 class PathFollowingConfig:
     lookahead_dist: float
     goal_tolerance: float
     heading_threshold: float
     turn_threshold: float
     translational_speed: int
+    max_rotation: int
     rotational_speed: int
+    max_speed: int
+    smoothstep_multiplier: int
+    pid_control: PIDControlConfig
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "PathFollowingConfig":
+        return cls(
+            lookahead_dist=d["lookahead_dist"],
+            goal_tolerance=d["goal_tolerance"],
+            heading_threshold=d["heading_threshold"],
+            turn_threshold=d["turn_threshold"],
+            translational_speed=d["translational_speed"],
+            max_rotation=d["max_rotation"],
+            rotational_speed=d["rotational_speed"],
+            max_speed=d["max_speed"],
+            smoothstep_multiplier=d["smoothstep_multiplier"],
+            pid_control=PIDControlConfig.from_dict(d["pid_control"]),
+        )
 
 
 @dataclass(frozen=True)
@@ -242,7 +277,7 @@ class AppConfig:
                 obstacle_weight=map_cfg.obstacle_weight,
                 display_px_per_cell=map_cfg.display_px_per_cell,
             ),
-            path_following=PathFollowingConfig(**raw["path_following"]),
+            path_following=PathFollowingConfig.from_dict(raw["path_following"]),
             local_avoidance=LocalAvoidanceConfig(**raw["local_avoidance"]),
             calibration=CalibrationConfig(**raw["calibration"]),
             particle_filter=ParticleFilterConfig(**raw["particle_filter"]),

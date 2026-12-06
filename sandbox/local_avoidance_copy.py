@@ -49,11 +49,11 @@ class LocalAvoider:
 
         if self._phase == 0:
             if (
-                data.prox_horizontal[0] > self._cfg.trigger_threshold
-                or data.prox_horizontal[1] > self._cfg.trigger_threshold
-                or data.prox_horizontal[2] > self._cfg.trigger_threshold
-                or data.prox_horizontal[3] > self._cfg.trigger_threshold
-                or data.prox_horizontal[4] > self._cfg.trigger_threshold
+                data.prox_horizontal[0] > 4000
+                or data.prox_horizontal[1] > 4000
+                or data.prox_horizontal[2] > 4000
+                or data.prox_horizontal[3] > 4000
+                or data.prox_horizontal[4] > 4000
             ):
                 if data.prox_horizontal[4] > data.prox_horizontal[0]:
                     self._side = 4
