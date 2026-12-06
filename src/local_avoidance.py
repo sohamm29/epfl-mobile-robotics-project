@@ -84,7 +84,6 @@ class LocalAvoider:
             self._phase = AvoidanceStages.IDLE
             self._go_forward_remaining_dt = self._go_forward_duration
 
-
         # gentle, scale based avoidance
         if self._detect_proximity_with_threshold(
             prox_horizontal=data.prox_horizontal, thresholds=self._cfg.thresholds_activation
@@ -105,6 +104,5 @@ class LocalAvoider:
             command.motor_left_speed = self._cfg.forward_speed
             command.motor_right_speed = self._cfg.forward_speed
             self._go_forward_remaining_dt = max(0.0, self._go_forward_remaining_dt - data.dt)
-
 
         return command

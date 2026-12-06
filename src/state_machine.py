@@ -1,3 +1,5 @@
+from loguru import logger
+
 from src.config import CONFIG, AppConfig
 from src.data_types import Command, Map, Mode, Path, SensorData, State
 from src.local_avoidance import LocalAvoider
@@ -6,7 +8,7 @@ from src.path_following import PathFollower
 from src.path_planning import PathPlanner
 from src.pose_estimation import PoseEstimator
 from src.utils import cm_to_cell_index
-from loguru import logger
+
 
 class StateMachine:
     """
@@ -97,7 +99,7 @@ class StateMachine:
             case Mode.RESTART:
                 cam = sensor_data.pose_from_camera
                 if cam is None or cam.heading is None:
-                    # logger.debug("[MODE=RESTART] No Camera Pose (with heading) Available.")
+                    logger.error("[MODE=RESTART] No Camera Pose (with heading) Available.")
                     return self._cmd_kidnapped
 
                 # robot was moved: re-initialise the particle cloud around the camera pose
@@ -108,11 +110,13 @@ class StateMachine:
 
                 logger.info("[MODE=RESTART] Regenerating Path..")
                 path, _, _ = self._path_planner.plan(map=self._map, prune=self._prune, max_prune_dist=self._max_prune_dist)
+
                 if not path:
-                    # logger.error("[MODE=RESTART] Unable to generate Path.")
+                    logger.error("[MODE=RESTART] Unable to generate Path.")
                     self._mode = Mode.ERROR
                     return self._cmd_error
 
+                logger.info(f"[MODE=RESTART] New Path Found, Path Len={len(path.waypoints)}")
                 self._path = path
                 self._path_follower.setup(path)
                 self._mode = Mode.PATH_FOLLOWING
@@ -120,8 +124,8 @@ class StateMachine:
                 return self._cmd_restart
 
             case Mode.LOCAL_AVOIDANCE:
-                logger.info("[MODE=LOCAL_AVOIDANCE] Robot is in local avoidance.")
                 cmd = self._local_avoider.avoid(self._current_state, sensor_data)
+                logger.info(f"[MODE=LOCAL_AVOIDANCE] Robot is in Local Avoidance. Cmd={cmd}")
                 return cmd
 
             case Mode.PATH_FOLLOWING:
@@ -139,8 +143,8 @@ class StateMachine:
                 return self._cmd_goal_reached
 
             case Mode.ERROR:
-                # logger.error("[MODE=ERROR] Unexpected Error occured.")
+                logger.error("[MODE=ERROR] Unexpected Error occured.")
                 return self._cmd_error
 
-        # logger.error("Unable to match Mode")
+        logger.error("Unable to match Mode")
         return self._cmd_error

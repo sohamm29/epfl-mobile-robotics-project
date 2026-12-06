@@ -52,7 +52,7 @@ async def setup_robot():
     try:
         client = ClientAsync()
         client.DEFAULT_SLEEP = CONFIG.runtime.tdm_default_sleep
-    except Exception as e:
+    except Exception:
         return
 
     node = await wait_for_available_node(client)
@@ -153,7 +153,7 @@ async def main():
 
     client, node = robot
 
-    cam = cv2.VideoCapture(CONFIG.runtime.camera_index , cv2.CAP_V4L2)
+    cam = cv2.VideoCapture(CONFIG.runtime.camera_index, cv2.CAP_V4L2)
     cam.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cam.set(cv2.CAP_PROP_FPS, 30)
 
