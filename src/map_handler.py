@@ -222,7 +222,7 @@ class MapHandler:
     def _detect_start(self, robot_tag_id: int, frame: np.ndarray) -> bool:
         """
         Detect robot start position within Map, stored in padded grid cells (row, col).
-        Falls back to white blob detection, calls public get_robot_state() during generate().
+        Falls back to white blob detection, calls public robot_state() during generate().
         Returns False if the robot could not be found.
         """
         robot_state = self.get_robot_state(robot_tag_id=robot_tag_id, frame=frame)
@@ -370,7 +370,7 @@ class MapHandler:
             dilation_margin = self._cfg.dilation_margin
 
         if frame is None:
-            logger.error("None object passed for 'image_path'. Please ensure a valid object of type 'str' or 'Path' is passed.")
+            logger.error("None object passed for 'frame'")
             return
 
         aruco_tags_loc = self._locate_aruco_tags(image=frame)
