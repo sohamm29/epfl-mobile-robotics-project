@@ -153,7 +153,11 @@ async def main():
 
     client, node = robot
 
-    cam = cv2.VideoCapture(CONFIG.runtime.camera_index, cv2.CAP_V4L2)
+    if CONFIG.runtime.is_linux:
+        cam = cv2.VideoCapture(CONFIG.runtime.camera_index, cv2.CAP_V4L2)
+    else:
+        cam = cv2.VideoCapture(CONFIG.runtime.camera_index)
+    
     cam.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cam.set(cv2.CAP_PROP_FPS, 30)
 

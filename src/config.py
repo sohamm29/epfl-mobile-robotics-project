@@ -10,6 +10,7 @@ CONFIG_PATH = Path(__file__).with_name("config.yaml")
 @dataclass(frozen=True)
 class RuntimeConfig:
     debug: bool
+    is_linux: bool
     camera_index: int
     loop_sleep: float
     max_dt: float
