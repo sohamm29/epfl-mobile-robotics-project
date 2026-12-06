@@ -80,6 +80,19 @@ class PathPlanningConfig:
     obstacle_weight: float
     display_px_per_cell: int
 
+@dataclass(frozen=True)
+class PIDControlConfig:
+    Kp: float
+    Ki: float
+    Kd: float
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "PIDControlConfig":
+        return cls(
+            Kp=float(d["Kp"]),
+            Ki=float(d["Ki"]),
+            Kd=float(d["Kd"]),
+        )
 
 @dataclass(frozen=True)
 class PathFollowingConfig:
@@ -88,7 +101,26 @@ class PathFollowingConfig:
     heading_threshold: float
     turn_threshold: float
     translational_speed: int
+    max_rotation: int
     rotational_speed: int
+    max_speed: int
+    smoothstep_multiplier: int
+    PID_control: PIDControlConfig
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "PathFollowingConfig":
+        PID = d["PID_control"]
+        return cls(
+            lookahead_dist=d["lookahead_dist"],
+            goal_tolerance=d["goal_tolerance"],
+            heading_threshold=d["heading_threshold"],
+            turn_threshold=d["turn_threshold"],
+            translational_speed=d["translational_speed"],
+            max_rotation=d["max_rotation"],
+            rotational_speed=d["rotational_speed"],
+            max_speed=d["max_speed"],
+            PID_control=PIDControlConfig.from_dict(d["PID_control"]),
+        )
 
 
 @dataclass(frozen=True)

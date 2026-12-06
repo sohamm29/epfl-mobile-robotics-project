@@ -9,6 +9,7 @@
 - [X] Test Local Avoidance
 - [] Get Video with Everything Working (Screen Record PC)
 - [] Make local_avoidance.py readable
+- [] State machine logs
 - [] Improve Path Following
 - [X] Lookahead Distance to Pruned Lookahead Distance + Ensure clean variable names
 
