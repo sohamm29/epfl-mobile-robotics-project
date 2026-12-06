@@ -51,7 +51,7 @@ All parameters are in `src/config.yaml`, under `particle_filter` and `kidnapping
 - **`init_pos_std_cm` = 1 cm, `init_heading_std_deg` = 3°**: the start pose comes from the camera, so the starting cloud is as uncertain as one camera measurement.
 - **`v_scale_std` = 0.04**: from the odometry tests, where the distance error had a spread of about 3.3%, rounded up to 4%.
 - **`w_scale_std` = 0.12**: from the odometry tests, where the rotation error was 8–13%, so we took 12%.
-- **`drift_deg_per_sqrt_cm` = 0.45**: in the straight-line test the robot turned −2.5° over 32 cm. 
+- **`drift_deg_per_sqrt_cm` = 0.45**: in the straight-line test the robot turned −2.5° over 32 cm.
 - **`camera_pos_std_cm` = 1 cm, `camera_heading_std_deg` = 3°**: measured with the camera (the spread of the ArUco pose and heading).
 - **Resampling threshold, ESS < N/2**: standard rule. We resample only when the weights become uneven, so the particles don't lose diversity for nothing.
 - **`resample_pos_std_cm` = 0.2 cm, `resample_heading_std_deg` = 0.5°**: after resampling, duplicated particles are identical, and they stay identical while the robot is stopped. A small jitter keeps diversity. It is about 5× smaller than the camera noise, so it only increases the spread by 1–2%.
