@@ -1,7 +1,8 @@
 # Runtime and main loop configuration
 runtime:
   debug: false
-  camera_index: 3
+  is_linux: false               # if runtime operating system is linux
+  camera_index: 1
   loop_sleep: 0.01              # s, extra yield per control step (camera read already takes ~33 ms)
   max_dt: 0.3                   # s, clamp on measured dt fed to odometry
   tdm_default_sleep: 0.01       # s, tdmclient sleep interval
