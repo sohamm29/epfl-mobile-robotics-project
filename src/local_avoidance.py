@@ -67,12 +67,12 @@ class LocalAvoider:
 
             for val, w_l, w_r in zip(frontal_sensors, self._cfg.w_l, self._cfg.w_r, strict=False):
                 scaled = val // scale
-                y_l += scaled * w_l
-                y_r += scaled * w_r
+                y_l = self._cfg.turn_speed + scaled * w_l
+                y_r = self._cfg.turn_speed + scaled * w_r
 
             command.motor_left_speed = y_l
             command.motor_right_speed = y_r
-
+            self._go_forward_remaining_dt = 1
         # Post-avoidance forward clear timer
         elif self._go_forward_remaining_dt > 0:
             command.motor_left_speed = self._cfg.forward_speed

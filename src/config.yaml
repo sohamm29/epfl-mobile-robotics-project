@@ -54,7 +54,7 @@ path_following:
   smoothstep_multiplier: 4      # How far ahead of the lookahead distance to start smoothing down the velocity
   rotational_speed: 40          # Thymio motor speed units
   max_rotation: 100
-  PID_control:                      # Coefficients for PID control
+  pid_control:                  # Coefficients for PID control
     Kp: 40.0
     Ki: 0.0
     Kd: 10.0

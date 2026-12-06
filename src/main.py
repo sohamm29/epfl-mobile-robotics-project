@@ -143,7 +143,7 @@ async def main():
     """
     await setup_logger()
     client, node = await setup_robot()
-    cam = cv2.VideoCapture(CONFIG.runtime.camera_index)#, cv2.CAP_V4L2)
+    cam = cv2.VideoCapture(CONFIG.runtime.camera_index)  # , cv2.CAP_V4L2)
     cam.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cam.set(cv2.CAP_PROP_FPS, 30)
 
