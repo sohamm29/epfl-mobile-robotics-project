@@ -164,7 +164,6 @@ class PathPlanner:
             else:
                 ideal_path = self._convert_path_from_cells_to_points(ideal_path, map)
 
-            logger.info(f"Path={ideal_path}")
             return ideal_path, explored, operation_count
         else:
             logger.info("Path planning could not find a solution.")
@@ -245,7 +244,7 @@ class PathPlanner:
         pruned_path = Path(waypoints=pruned_points, cost=path.cost)
         logger.info(f"Original Path Size = {len(path.waypoints)} Pruned Path Size = {len(pruned_path.waypoints)}")
         logger.info(f"Pruning Duration = {(end_time - start_time):.4f}s")
-        logger.debug(f"Prunned Path= {pruned_path}")
+        logger.info(f"Path Cost={path.cost}")
         return self._convert_path_from_cells_to_points(pruned_path, map)
 
     def _convert_path_from_cells_to_points(self, path: Path, grid_map: Map) -> Path:
