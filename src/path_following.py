@@ -32,7 +32,10 @@ class Path_Ray:
         ref_vector = np.array([ref_pos[0] - self.lookahead_o[0], ref_pos[1] - self.lookahead_o[1]])
         # Calculate cross product
         cross = ref_vector[0] * self.lookahead_v[1] - ref_vector[1] * self.lookahead_v[0]
-        cross = 1 if cross >= 0 else -1
+        if cross > 0:
+            cross = 1
+        elif cross < 0:
+            cross = -1
         return cross
 
     def crossed_line(self, ref_pos: Point) -> bool:
@@ -157,10 +160,6 @@ class PathFollower:
         self._pid_error = new_error
         output = (self._Kp * self._pid_error + self._Ki * self._pid_integral + self._Kd * pid_derivative) / 180.0
 
-        # if output > self._max_rotation:
-        #     return self._max_rotation
-        # if output < -self._max_rotation:
-        #     return -self._max_rotation
         return np.clip(output, -self._max_rotation, self._max_rotation)
 
     def _speed_control(self, turn: float, dt: float, delta_pos: float) -> float:
@@ -197,4 +196,7 @@ class PathFollower:
         # Determine how the robot should move towards the target point
         turn = self._pid_steering(delta_heading, dt)
         speed = self._speed_control(turn, dt, delta_pos)
-        return Command(motor_left_speed=speed + turn, motor_right_speed=speed - turn), False
+        motor_left_speed = int(speed + turn)
+        motor_right_speed = int(speed - turn)
+
+        return Command(motor_left_speed=motor_left_speed, motor_right_speed=motor_right_speed), False

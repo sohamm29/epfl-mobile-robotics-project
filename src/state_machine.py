@@ -6,7 +6,7 @@ from src.path_following import PathFollower
 from src.path_planning import PathPlanner
 from src.pose_estimation import PoseEstimator
 from src.utils import cm_to_cell_index
-
+from loguru import logger
 
 class StateMachine:
     """
@@ -91,7 +91,7 @@ class StateMachine:
 
         match self._mode:
             case Mode.KIDNAPPED:
-                # logger.info("[MODE=KIDNAPPED] Robot is Kidnapped.")
+                logger.info("[MODE=KIDNAPPED] Robot is Kidnapped.")
                 return self._cmd_kidnapped
 
             case Mode.RESTART:
@@ -106,7 +106,7 @@ class StateMachine:
                 start_cell = cm_to_cell_index(cam.position, self._map.cell_resolution, self._map.dimensions)
                 self._map.start_state = State(position=start_cell, heading=cam.heading)
 
-                # logger.info("[MODE=RESTART] Regenerating Path..")
+                logger.info("[MODE=RESTART] Regenerating Path..")
                 path, _, _ = self._path_planner.plan(map=self._map, prune=self._prune, max_prune_dist=self._max_prune_dist)
                 if not path:
                     # logger.error("[MODE=RESTART] Unable to generate Path.")
@@ -116,11 +116,11 @@ class StateMachine:
                 self._path = path
                 self._path_follower.setup(path)
                 self._mode = Mode.PATH_FOLLOWING
-                # logger.info("[MODE=RESTART] Updated Robot to Path Following.")
+                logger.info("[MODE=RESTART] Updated Robot to Path Following.")
                 return self._cmd_restart
 
             case Mode.LOCAL_AVOIDANCE:
-                # logger.info("[MODE=LOCAL_AVOIDANCE] Robot is in local avoidance.")
+                logger.info("[MODE=LOCAL_AVOIDANCE] Robot is in local avoidance.")
                 cmd = self._local_avoider.avoid(self._current_state, sensor_data)
                 return cmd
 
@@ -131,11 +131,11 @@ class StateMachine:
                     if goal_reached:
                         self._mode = Mode.GOAL_REACHED
                         return self._cmd_goal_reached
-                    # logger.info(f"[MODE=PATH_FOLLOWING] Following Path, cmd={cmd}.")
+                    logger.info(f"[MODE=PATH_FOLLOWING] Following Path, cmd={cmd}.")
                     return cmd
 
             case Mode.GOAL_REACHED:
-                # logger.info("[MODE=GOAL_REACHED] Goal Reached, Task Concluded.")
+                logger.info("[MODE=GOAL_REACHED] Goal Reached, Task Concluded.")
                 return self._cmd_goal_reached
 
             case Mode.ERROR:

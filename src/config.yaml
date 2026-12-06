@@ -1,7 +1,7 @@
 # Runtime and main loop configuration
 runtime:
   debug: false
-  camera_index: 1
+  camera_index: 3
   loop_sleep: 0.01              # s, extra yield per control step (camera read already takes ~33 ms)
   max_dt: 0.3                   # s, clamp on measured dt fed to odometry
   tdm_default_sleep: 0.01       # s, tdmclient sleep interval
@@ -55,22 +55,22 @@ path_following:
   rotational_speed: 40          # Thymio motor speed units
   max_rotation: 100
   pid_control:                  # Coefficients for PID control
-    Kp: 40.0
-    Ki: 0.0
-    Kd: 10.0
+    Kp: 400.0
+    Ki: 20.0
+    Kd: 20.0
 
 # Local obstacle avoidance (local_avoidance.py)
 local_avoidance:
   num_forward_sensors: 5        # how many frontal proximity sensor we have
   go_forward_duration: 3.0      # seconds, will go forward for these many
-  thresholds_activation: [400, 400, 400, 400, 400]                # threshold for activation of local_avoidance
+  thresholds_activation: [0, 0, 0, 0, 0]                # threshold for activation of local_avoidance
   thresholds_trigger: [3000, 3500, 4000, 3500, 3000]    # threshold for triggering reverse
   thresholds_reverse: [2500, 3500, 4000, 3500, 2500]    # threshold for reverse detection
   forward_speed: 150
   reverse_speed: -50
-  turn_speed: 50
-  w_l: [5, 5, 0, -5, -5]
-  w_r: [-5, -5, 0, 10, 5]
+  turn_speed: 75
+  w_l: [30, 20, 0, -20, -30]
+  w_r: [-30, -20, 0, 20, 30]
   sensor_scale: 1000
 
 # Values for wheel-based pose estimation and ChArUco camera calibration
