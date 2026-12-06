@@ -49,8 +49,11 @@ async def setup_robot():
     # a apparent lag in our system, for this we change the client default sleep, which is originally 0.1s
     # to 0.02 s to allow whole pipeline execution before new frame arrives.
 
-    client = ClientAsync()
-    client.DEFAULT_SLEEP = CONFIG.runtime.tdm_default_sleep
+    try:
+        client = ClientAsync()
+        client.DEFAULT_SLEEP = CONFIG.runtime.tdm_default_sleep
+    except Exception as e:
+        return
 
     node = await wait_for_available_node(client)
     await node.lock()
@@ -142,8 +145,15 @@ async def main():
     Main loop handling robot application.
     """
     await setup_logger()
-    client, node = await setup_robot()
-    cam = cv2.VideoCapture(CONFIG.runtime.camera_index)#, cv2.CAP_V4L2)
+    robot = await setup_robot()
+
+    if robot is None:
+        logger.error("Thymio Connection Refused, are you sure Thymio is connected and discoverable?")
+        return
+
+    client, node = robot
+
+    cam = cv2.VideoCapture(CONFIG.runtime.camera_index , cv2.CAP_V4L2)
     cam.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cam.set(cv2.CAP_PROP_FPS, 30)
 
@@ -168,7 +178,8 @@ async def main():
             # read camera frames in a loop, check if can read camera
             check, frame = cam.read()
             if not check:
-                raise Exception("Issue while reading camera frame. Exiting...")
+                logger.error("Issue while reading camera frame. Retry...")
+                return
 
             # undistort the map with the camera calibration matrix, and warp with april tag locations
             undistorted_frame = map_handler.undistort(frame)

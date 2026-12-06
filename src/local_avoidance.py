@@ -58,27 +58,6 @@ class LocalAvoider:
         command = Command()
         frontal_sensors = data.prox_horizontal[0 : self._cfg.num_forward_sensors]
 
-        # gentle, scale based avoidance
-        if self._detect_proximity_with_threshold(
-            prox_horizontal=data.prox_horizontal, thresholds=self._cfg.thresholds_activation
-        ):
-            y_l, y_r = data.motor_speeds[0], data.motor_speeds[1]
-            scale = self._cfg.sensor_scale
-
-            for val, w_l, w_r in zip(frontal_sensors, self._cfg.w_l, self._cfg.w_r, strict=False):
-                scaled = val // scale
-                y_l += scaled * w_l
-                y_r += scaled * w_r
-
-            command.motor_left_speed = y_l
-            command.motor_right_speed = y_r
-
-        # Post-avoidance forward clear timer
-        elif self._go_forward_remaining_dt > 0:
-            command.motor_left_speed = self._cfg.forward_speed
-            command.motor_right_speed = self._cfg.forward_speed
-            self._go_forward_remaining_dt = max(0.0, self._go_forward_remaining_dt - data.dt)
-
         # if robot is too close to the obstacle, it will transition to reversing
         if self._phase == AvoidanceStages.IDLE:
             if self._detect_proximity_with_threshold(prox_horizontal=frontal_sensors, thresholds=self._cfg.thresholds_trigger):
@@ -104,5 +83,28 @@ class LocalAvoider:
 
             self._phase = AvoidanceStages.IDLE
             self._go_forward_remaining_dt = self._go_forward_duration
+
+
+        # gentle, scale based avoidance
+        if self._detect_proximity_with_threshold(
+            prox_horizontal=data.prox_horizontal, thresholds=self._cfg.thresholds_activation
+        ):
+            y_l, y_r = data.motor_speeds[0], data.motor_speeds[1]
+            scale = self._cfg.sensor_scale
+
+            for val, w_l, w_r in zip(frontal_sensors, self._cfg.w_l, self._cfg.w_r, strict=False):
+                scaled = val // scale
+                y_l = self._cfg.turn_speed + scaled * w_l
+                y_r = self._cfg.turn_speed + scaled * w_r
+
+            command.motor_left_speed = y_l
+            command.motor_right_speed = y_r
+            self._go_forward_remaining_dt = 1
+        # Post-avoidance forward clear timer
+        elif self._go_forward_remaining_dt > 0:
+            command.motor_left_speed = self._cfg.forward_speed
+            command.motor_right_speed = self._cfg.forward_speed
+            self._go_forward_remaining_dt = max(0.0, self._go_forward_remaining_dt - data.dt)
+
 
         return command

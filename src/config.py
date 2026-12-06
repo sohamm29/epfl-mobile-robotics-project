@@ -80,6 +80,7 @@ class PathPlanningConfig:
     obstacle_weight: float
     display_px_per_cell: int
 
+
 @dataclass(frozen=True)
 class PIDControlConfig:
     Kp: float
@@ -94,6 +95,7 @@ class PIDControlConfig:
             Kd=float(d["Kd"]),
         )
 
+
 @dataclass(frozen=True)
 class PathFollowingConfig:
     lookahead_dist: float
@@ -105,11 +107,10 @@ class PathFollowingConfig:
     rotational_speed: int
     max_speed: int
     smoothstep_multiplier: int
-    PID_control: PIDControlConfig
+    pid_control: PIDControlConfig
 
     @classmethod
     def from_dict(cls, d: dict) -> "PathFollowingConfig":
-        PID = d["PID_control"]
         return cls(
             lookahead_dist=d["lookahead_dist"],
             goal_tolerance=d["goal_tolerance"],
@@ -119,7 +120,8 @@ class PathFollowingConfig:
             max_rotation=d["max_rotation"],
             rotational_speed=d["rotational_speed"],
             max_speed=d["max_speed"],
-            PID_control=PIDControlConfig.from_dict(d["PID_control"]),
+            smoothstep_multiplier=d["smoothstep_multiplier"],
+            pid_control=PIDControlConfig.from_dict(d["pid_control"]),
         )
 
 
@@ -274,7 +276,7 @@ class AppConfig:
                 obstacle_weight=map_cfg.obstacle_weight,
                 display_px_per_cell=map_cfg.display_px_per_cell,
             ),
-            path_following=PathFollowingConfig(**raw["path_following"]),
+            path_following=PathFollowingConfig.from_dict(raw["path_following"]),
             local_avoidance=LocalAvoidanceConfig(**raw["local_avoidance"]),
             calibration=CalibrationConfig(**raw["calibration"]),
             particle_filter=ParticleFilterConfig(**raw["particle_filter"]),
