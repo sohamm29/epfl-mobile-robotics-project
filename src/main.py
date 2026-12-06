@@ -143,7 +143,9 @@ async def main():
     """
     await setup_logger()
     client, node = await setup_robot()
-    cam = cv2.VideoCapture(CONFIG.runtime.camera_index)
+    cam = cv2.VideoCapture(CONFIG.runtime.camera_index, cv2.CAP_V4L2)
+    cam.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    cam.set(cv2.CAP_PROP_FPS, 30)
 
     map_handler: MapHandler = MapHandler(CONFIG.map)
     path_planner: PathPlanner = PathPlanner(CONFIG.path_planning)
@@ -255,7 +257,7 @@ async def main():
                     path_follower=path_follower,
                     local_avoider=local_avoider,
                     prune=CONFIG.path_planning.prune,
-                    lookahead_distance=CONFIG.path_planning.max_prune_dist,
+                    max_prune_dist=CONFIG.path_planning.max_prune_dist,
                     cfg=CONFIG,
                 )
                 last_step_time = time.perf_counter()

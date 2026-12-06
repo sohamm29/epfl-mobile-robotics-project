@@ -1,6 +1,6 @@
 # Runtime and main loop configuration
 runtime:
-  debug: true
+  debug: false
   camera_index: 1
   loop_sleep: 0.01              # s, extra yield per control step (camera read already takes ~33 ms)
   max_dt: 0.3                   # s, clamp on measured dt fed to odometry
@@ -57,7 +57,7 @@ local_avoidance:
   num_forward_sensors: 5        # how many frontal proximity sensor we have
   go_forward_duration: 3.0      # seconds, will go forward for these many
   thresholds_activation: [400, 400, 400, 400, 400]                # threshold for activation of local_avoidance
-  thresholds_trigger: [4000, 4000, 4000, 4000, 4000]    # threshold for triggering local avoidance
+  thresholds_trigger: [3000, 3500, 4000, 3500, 3000]    # threshold for triggering reverse
   thresholds_reverse: [2500, 3500, 4000, 3500, 2500]    # threshold for reverse detection
   forward_speed: 150
   reverse_speed: -50

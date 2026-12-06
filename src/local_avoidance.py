@@ -74,10 +74,10 @@ class LocalAvoider:
             command.motor_right_speed = y_r
 
         # Post-avoidance forward clear timer
-        elif self._forward_remaining > 0:
+        elif self._go_forward_remaining_dt > 0:
             command.motor_left_speed = self._cfg.forward_speed
             command.motor_right_speed = self._cfg.forward_speed
-            self._forward_remaining = max(0.0, self._forward_remaining - data.dt)
+            self._go_forward_remaining_dt = max(0.0, self._go_forward_remaining_dt - data.dt)
 
         # if robot is too close to the obstacle, it will transition to reversing
         if self._phase == AvoidanceStages.IDLE:

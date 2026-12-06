@@ -25,20 +25,20 @@ class StateMachine:
         path_follower: PathFollower,
         local_avoider: LocalAvoider,
         prune: bool | None = None,
-        lookahead_distance: int | None = None,
+        max_prune_dist: int | None = None,
         cfg: AppConfig = CONFIG,
     ) -> None:
         """
         Instantiate instance of State Machine for Robot Operation.
         The path follower must already be set up with the initial path.
-        prune / lookahead_distance are forwarded to the path planner when re-planning after a kidnapping.
+        prune / max_prune_dist are forwarded to the path planner when re-planning after a kidnapping.
         """
         self._cfg = cfg
         self._mode: Mode = Mode.PATH_FOLLOWING
         # control frame (x, y) cm; map.start_state is in grid cells, so start from the filter's estimate
         self._current_state: State = pose_estimator.get_estimate()
         self._prune = cfg.path_planning.prune if prune is None else prune
-        self._lookahead_distance = cfg.path_planning.lookahead_distance if lookahead_distance is None else lookahead_distance
+        self._max_prune_dist = cfg.path_planning.max_prune_dist if max_prune_dist is None else max_prune_dist
 
         self._cmd_stop = Command(motor_left_speed=0, motor_right_speed=0, leds_top=cfg.state_machine.led_stop)
         self._cmd_kidnapped = Command(motor_left_speed=0, motor_right_speed=0, leds_top=cfg.state_machine.led_kidnapped)
@@ -108,9 +108,7 @@ class StateMachine:
                 self._map.start_state = State(position=start_cell, heading=cam.heading)
 
                 logger.debug("[MODE=RESTART] Regenerating Path..")
-                path, _, _ = self._path_planner.plan(
-                    map=self._map, prune=self._prune, lookahead_distance=self._lookahead_distance
-                )
+                path, _, _ = self._path_planner.plan(map=self._map, prune=self._prune, max_prune_dist=self._max_prune_dist)
                 if not path:
                     logger.error("[MODE=RESTART] Unable to generate Path.")
                     self._mode = Mode.ERROR
