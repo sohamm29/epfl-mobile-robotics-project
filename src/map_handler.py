@@ -1,11 +1,12 @@
 import cv2
 import numpy as np
-from config import CONFIG, MapConfig
 from data_types import Map, Point, State
 from loguru import logger
-from map_camera_calibrator import MapCameraCalibrator
-from utils import cm_to_cell, cm_to_cell_index, get_aruco_tag
-from visualizer import draw_pose, grid_to_image, to_px
+
+from src.config import CONFIG, MapConfig
+from src.map_camera_calibrator import MapCameraCalibrator
+from src.utils import cm_to_cell, cm_to_cell_index, get_aruco_tag
+from src.visualizer import draw_pose, grid_to_image, to_px
 
 
 class MapHandler:
@@ -15,8 +16,12 @@ class MapHandler:
         Also handles the interaction with the camera, and image processing.
         """
         self._cfg = cfg
+
         self._map_tag_ids = cfg.map_tag_ids
         self._robot_tag_id = cfg.robot_tag_id
+        self._map_corners_ids = None, None
+        self._robot_corners_ids = None, None
+
         self._map: Map = Map()
         self._transform_matrix: np.ndarray | None = None
         self._warped_size: tuple[int, int] = (0, 0)
@@ -33,31 +38,38 @@ class MapHandler:
             cam_matrix, dist_coeff, None, new_cam_matrix, (w, h), cv2.CV_16SC2
         )
 
-    def _locate_aruco_tags(self, image: np.ndarray) -> list[Point]:
+    def _locate_aruco_tags(self, image: np.ndarray) -> list[Point] | None:
         """
         Within the image, locate the 4 corner aruco tags to get orientation,
         and spacing details of the map.
         """
-        detected_tags = get_aruco_tag(image=image, tag_ids=self._map_tag_ids)
+        map_ids = {0, 1, 2, 3}
+        tags = get_aruco_tag(image=image, tag_ids=list(map_ids))
+        if tags is None:
+            return None
 
-        if not detected_tags:
-            logger.error(f"Unable to detect Map tags given= {self._map_tag_ids}")
+        detected_tags, corners, ids = tags
+
+        # Keep only tags with IDs 0-3
+        map_tags = {tag.tid: tag for tag in detected_tags if tag.tid in map_ids}
+
+        if len(map_tags) < 4:
+            logger.error(f"Missing map tags. Expected {sorted(map_ids)}, got {sorted(map_tags.keys())}")
             return []
 
-        if len(detected_tags) < 4:
-            logger.error(f"Detected tags ({[elem.tid for elem in detected_tags]}) less than 4 = {len(detected_tags)}")
-            return []
-
-        tags = {tag.tid: tag for tag in detected_tags}
-        if not all(i in tags for i in range(4)):
-            return []
+        # Filter corners and ids to match only tags 0-3
+        if ids is not None:
+            mask = np.isin(ids.flatten(), list(map_ids))
+            filtered_corners = [c for c, keep in zip(corners, mask, strict=False) if keep]
+            filtered_ids = ids[mask]
+            self._map_corners_ids = (filtered_corners, filtered_ids)
 
         # Inner map corner of tag i (0:TL, 1:TR, 2:BR, 3:BL)
         return [
-            tags[0].bottom_right_corner_pos,
-            tags[1].bottom_left_corner_pos,
-            tags[2].top_left_corner_pos,
-            tags[3].top_right_corner_pos,
+            map_tags[0].bottom_right_corner_pos,
+            map_tags[1].bottom_left_corner_pos,
+            map_tags[2].top_left_corner_pos,
+            map_tags[3].top_right_corner_pos,
         ]
 
     def _preprocess_image(self, image: np.ndarray, aruco_tags_loc: list[Point]) -> np.ndarray:
@@ -266,10 +278,8 @@ class MapHandler:
     def annotate_tags(self, frame: np.ndarray) -> np.ndarray:
         """Return a copy of the camera frame with all detected ArUco tags drawn on it."""
         image = frame.copy()
-        corners, ids, _ = self._detector.detectMarkers(frame)
-        logger.debug(f"Detected markers: {None if ids is None else ids.flatten().tolist()}")
-        if ids is not None:
-            cv2.aruco.drawDetectedMarkers(image, corners, ids)
+        cv2.aruco.drawDetectedMarkers(image, self._map_corners_ids[0], self._map_corners_ids[1])
+        cv2.aruco.drawDetectedMarkers(image, self._robot_corners_ids[0], self._robot_corners_ids[1])
         return image
 
     def undistort(self, frame: np.ndarray) -> np.ndarray:
@@ -287,11 +297,15 @@ class MapHandler:
             return None
         return cv2.warpPerspective(frame, self._transform_matrix, self._warped_size)
 
+    def _warp_point(self, pt: Point) -> Point:
+        """Project an (x, y) pixel coordinate from the undistorted frame into the warped frame."""
+        p = self._transform_matrix @ np.array([pt[0], pt[1], 1.0])
+        return (float(p[0] / p[2]), float(p[1] / p[2]))
+
     def get_robot_state(
         self,
         frame: np.ndarray,
         robot_tag_id: int | None = None,
-        warped: np.ndarray | None = None,
     ) -> State | None:
         """
         Locate the robot's ArUco tag in a new (undistorted) camera frame and return its State
@@ -302,23 +316,31 @@ class MapHandler:
         """
         if robot_tag_id is None:
             robot_tag_id = self._robot_tag_id
-        if warped is None:
-            warped = self.warp(frame)
-        if warped is None:
-            logger.error("Map perspective transform is not initialized. Call generate() first.")
+
+        tags = get_aruco_tag(image=frame, tag_ids=[robot_tag_id])
+        if tags is None:
             return None
 
-        robot_tags = get_aruco_tag(image=warped, tag_ids=[robot_tag_id])
+        robot_tags, corners, ids = tags
+        self._robot_corners_ids = corners, ids
 
         if not robot_tags:
-            px = self._find_blob_center(warped, self._cfg.robot_hsv.low, self._cfg.robot_hsv.high)
-            if px is None:
-                logger.debug("No Robot Tag or white blob found.")
-                return None
-            logger.debug("No Robot Tag found. Resorting to White Blob Filtering")
-            return State(position=self._px_to_cm(px), heading=None)
+            logger.debug("No Robot Tag found.")
+            return None
 
-        return State(position=self._px_to_cm(robot_tags[0].state.position), heading=robot_tags[0].state.heading)
+        if self._transform_matrix is None:
+            logger.warning("Transform matrix not initialised; call generate() first.")
+            return None
+
+        tag = robot_tags[0]
+
+        # Project tag position and orientation corners from undistorted frame to warped frame coords
+        new_pos = self._warp_point(tag.state.position)
+        tl = self._warp_point(tag.top_left_corner_pos)
+        bl = self._warp_point(tag.bottom_left_corner_pos)
+        heading_deg = float(np.degrees(np.arctan2(tl[0] - bl[0], -(tl[1] - bl[1]))))
+
+        return State(position=self._px_to_cm(new_pos), heading=heading_deg)
 
     def generate(
         self,
@@ -352,7 +374,11 @@ class MapHandler:
             return
 
         aruco_tags_loc = self._locate_aruco_tags(image=frame)
-        logger.debug(aruco_tags_loc)
+
+        if aruco_tags_loc is None:
+            logger.error("Failed to generate ArUco tag List.")
+            return
+
         if len(aruco_tags_loc) < 4:
             logger.error("Failed to detect all 4 ArUco markers.")
             return

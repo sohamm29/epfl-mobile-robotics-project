@@ -89,3 +89,24 @@ class Path:
 
     waypoints: list[Point] = field(default_factory=list)
     cost: float = 0.0
+
+
+class ObstacleSide(enum.IntEnum):
+    """
+    Represents the index of the robot sensor that detected the obstacle,
+    and what does that correspond to robot side.
+    """
+
+    NONE = -1
+    LEFT = 0
+    RIGHT = 4
+
+
+class AvoidanceStages(enum.IntEnum):
+    """
+    Mini-state machine for contouring Robot during local avoidance.
+    """
+
+    IDLE = 0
+    REVERSING = 1
+    TURNING = 2

@@ -1,7 +1,10 @@
+from typing import Any
+
 import cv2
 import numpy as np
-from config import CONFIG
-from data_types import ArucoTag, Command, Point, SensorData, State
+
+from src.config import CONFIG
+from src.data_types import ArucoTag, Command, Point, SensorData, State
 
 # Coordinate frames
 #  - Control frame (pose estimator, path follower, camera poses, path waypoints):
@@ -44,7 +47,7 @@ _ARUCO_DETECTOR = cv2.aruco.ArucoDetector(
 )
 
 
-def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> list[ArucoTag] | None:
+def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> tuple[list[ArucoTag], Any, Any] | None:
     """
     Given a aruco tag_id, return information on the tag's state (position, heading).
     Useful to get information on Robot's actual position.
@@ -86,7 +89,7 @@ def get_aruco_tag(image: np.ndarray, tag_ids: list[int]) -> list[ArucoTag] | Non
             )
         )
 
-    return output
+    return output, tags, ids
 
 
 def wrap_angle(a: np.ndarray) -> np.ndarray:

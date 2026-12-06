@@ -73,8 +73,8 @@ class MapConfig:
 @dataclass(frozen=True)
 class PathPlanningConfig:
     prune: bool
-    lookahead_distance: int
-    max_cost: float
+    max_prune_dist: int
+    max_prune_cost: float
     turning_weight: float
     movement_weight: float
     obstacle_weight: float
@@ -93,13 +93,14 @@ class PathFollowingConfig:
 
 @dataclass(frozen=True)
 class LocalAvoidanceConfig:
-    debug: bool
-    forward_duration: float
+    num_forward_sensors: int
+    go_forward_duration: float
+    thresholds_activation: list[int]
+    thresholds_trigger: list[int]
+    thresholds_reverse: list[int]
     forward_speed: int
     reverse_speed: int
     turn_speed: int
-    trigger_threshold: int
-    reverse_thresholds: list[int]
     w_l: list[int]
     w_r: list[int]
     sensor_scale: int
@@ -111,6 +112,8 @@ class CalibrationConfig:
     w_coef: float
     img_count: int
     camera_index: int
+    window_width: int
+    window_height: int
     squares_x: int
     squares_y: int
     square_length: float

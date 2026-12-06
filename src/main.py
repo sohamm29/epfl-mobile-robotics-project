@@ -5,17 +5,18 @@ import time
 import cv2
 import numpy as np
 import visualizer
-from config import CONFIG
-from data_types import Command, Map, Mode, Path, State
-from local_avoidance import LocalAvoider
 from loguru import logger
-from map_handler import MapHandler
-from path_following import PathFollower
-from path_planning import PathPlanner
-from pose_estimation import PoseEstimator
-from state_machine import StateMachine
 from tdmclient import ClientAsync
-from utils import apply_command, read_sensor_data
+
+from src.config import CONFIG
+from src.data_types import Command, Map, Mode, Path, State
+from src.local_avoidance import LocalAvoider
+from src.map_handler import MapHandler
+from src.path_following import PathFollower
+from src.path_planning import PathPlanner
+from src.pose_estimation import PoseEstimator
+from src.state_machine import StateMachine
+from src.utils import apply_command, read_sensor_data
 
 
 async def setup_logger():
@@ -99,7 +100,7 @@ async def offline_loop(
     logger.info("Map Generated.")
 
     path, explored, op_count = path_planner.plan(
-        map=map, prune=CONFIG.path_planning.prune, lookahead_distance=CONFIG.path_planning.lookahead_distance
+        map=map, prune=CONFIG.path_planning.prune, max_prune_dist=CONFIG.path_planning.max_prune_dist
     )
     if path is None:
         return None
@@ -142,7 +143,9 @@ async def main():
     """
     await setup_logger()
     client, node = await setup_robot()
-    cam = cv2.VideoCapture(CONFIG.runtime.camera_index)
+    cam = cv2.VideoCapture(CONFIG.runtime.camera_index, cv2.CAP_V4L2)
+    cam.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    cam.set(cv2.CAP_PROP_FPS, 30)
 
     map_handler: MapHandler = MapHandler(CONFIG.map)
     path_planner: PathPlanner = PathPlanner(CONFIG.path_planning)
@@ -163,32 +166,23 @@ async def main():
             t_loop_start = time.perf_counter()
 
             # read camera frames in a loop, check if can read camera
-            t0 = time.perf_counter()
             check, frame = cam.read()
-            t_cam = time.perf_counter() - t0
             if not check:
                 raise Exception("Issue while reading camera frame. Exiting...")
 
-            # undistort the map with the camera calibration matrix
-            t0 = time.perf_counter()
+            # undistort the map with the camera calibration matrix, and warp with april tag locations
             undistorted_frame = map_handler.undistort(frame)
-            t_undistort = time.perf_counter() - t0
+            warped_frame = map_handler.warp(undistorted_frame)
             # undistorted_frame = frame
 
-            # warp once per frame, reused for pose estimation and display
-            t0 = time.perf_counter()
-            warped_frame = map_handler.warp(undistorted_frame)
-            t_warp = time.perf_counter() - t0
-
             # camera pose of the robot
-            t0 = time.perf_counter()
             camera_state: State | None = None
             if map is not None:
                 camera_state = map_handler.get_robot_state(
-                    robot_tag_id=CONFIG.map.robot_tag_id, frame=undistorted_frame, warped=warped_frame
+                    robot_tag_id=CONFIG.map.robot_tag_id,
+                    frame=undistorted_frame,
                 )
                 robot_state = camera_state
-            t_robot_pose = time.perf_counter() - t0
 
             # run the visualizer which renders camera frame
             t0 = time.perf_counter()
@@ -205,22 +199,20 @@ async def main():
             t_vis = time.perf_counter() - t0
 
             # setup keystroke check
-            t0 = time.perf_counter()
             key = cv2.waitKey(1) & 0xFF
-            t_waitkey = time.perf_counter() - t0
 
             # when 'q' pressed quit the loop
             if key == ord("q"):
                 break
 
             # when 'm' is pressed run the offline map generation and path planning loop
+            t_offline = 0.0
             if key == ord("m"):
                 t0 = time.perf_counter()
                 result = await offline_loop(
                     map_handler=map_handler, undistorted_frame=undistorted_frame, path_planner=path_planner
                 )
                 t_offline = time.perf_counter() - t0
-                logger.info(f"[TIMING] offline_loop took {t_offline * 1000:.1f} ms")
                 if result is None:
                     logger.warning("Map generation / path planning failed, press 'm' to retry.")
                 else:
@@ -233,16 +225,13 @@ async def main():
 
             # online loop: needs both map and path
             if map is None or path is None:
-                t0 = time.perf_counter()
                 await client.sleep(0)  # still let tdmclient process incoming messages
-                t_tdm = time.perf_counter() - t0
                 t_total = time.perf_counter() - t_loop_start
                 frame_idx += 1
                 if frame_idx % 10 == 0 or t_total > 0.05:
-                    logger.info(
+                    logger.debug(
                         f"[TIMING #{frame_idx} pre-map] total={t_total*1000:.1f}ms | "
-                        f"cam={t_cam*1000:.1f}ms undist={t_undistort*1000:.1f}ms "
-                        f"vis={t_vis*1000:.1f}ms waitKey={t_waitkey*1000:.1f}ms tdm={t_tdm*1000:.1f}ms "
+                        f"vis={t_vis*1000:.1f}ms offline={t_offline*1000:.1f}"
                         f"(shape={frame.shape[1]}x{frame.shape[0]})"
                     )
                 continue
@@ -268,7 +257,7 @@ async def main():
                     path_follower=path_follower,
                     local_avoider=local_avoider,
                     prune=CONFIG.path_planning.prune,
-                    lookahead_distance=CONFIG.path_planning.lookahead_distance,
+                    max_prune_dist=CONFIG.path_planning.max_prune_dist,
                     cfg=CONFIG,
                 )
                 last_step_time = time.perf_counter()
@@ -303,10 +292,8 @@ async def main():
             t_total = time.perf_counter() - t_loop_start
             frame_idx += 1
             if frame_idx % 10 == 0 or t_total > 0.05:
-                logger.info(
+                logger.debug(
                     f"[TIMING #{frame_idx} online] total={t_total*1000:.1f}ms | "
-                    f"cam={t_cam*1000:.1f}ms undist={t_undistort*1000:.1f}ms warp={t_warp*1000:.1f}ms "
-                    f"pose={t_robot_pose*1000:.1f}ms vis={t_vis*1000:.1f}ms waitKey={t_waitkey*1000:.1f}ms "
                     f"sm={t_sm*1000:.1f}ms cmd={t_cmd*1000:.1f}ms sleep={t_sleep*1000:.1f}ms"
                 )
 

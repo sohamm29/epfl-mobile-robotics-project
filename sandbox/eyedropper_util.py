@@ -6,7 +6,7 @@ def main():
     hsv = None
 
     def on_mouse(event, x, y, flags, param):
-        if event == cv2.EVENT_MOUSEMOVE and 0 <= x < hsv.shape[1] and 0 <= y < hsv.shape[0]:
+        if event == cv2.EVENT_LBUTTONDBLCLK and 0 <= x < hsv.shape[1] and 0 <= y < hsv.shape[0]:
             h, s, v = hsv[y, x]  # row first, then column
             print(f"x={x} y={y}  H={h} S={s} V={v}")
 
