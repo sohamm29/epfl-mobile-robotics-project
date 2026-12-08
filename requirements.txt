@@ -325,7 +325,7 @@ platformdirs==4.14.8
     # via
     #   jupyter-core
     #   virtualenv
-polars==2.1.0
+polars==2.2.0
     # via ultralytics
 polars-runtime-32==2.1.0
     # via polars
